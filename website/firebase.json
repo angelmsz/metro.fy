@@ -1,0 +1,13 @@
+{
+  "hosting": {
+    "public": "public",
+    "ignore": ["**/.*"],
+    "cleanUrls": true,
+    "headers": [
+      {
+        "source": "**/*.@(woff2|webp)",
+        "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }]
+      }
+    ]
+  }
+}

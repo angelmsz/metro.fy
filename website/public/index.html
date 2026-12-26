@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metro.fy, open source music for Android</title>
+<meta name="description" content="An open source YouTube Music client for Android. Import your playlists from Spotify, Apple Music, Deezer, Tidal or a file.">
+<meta property="og:title" content="Metro.fy">
+<meta property="og:description" content="Open source music, at your own tempo.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://metro-fy.web.app/img/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ff6a3d">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Bricolage;src:url(fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
+:root{--orange:#ff6a3d;--shade:#f2552a;--ink:#1a1410;--cream:#fff4df;--night:#120e0b;--surface:#1e1814;--snow:#f6f2ec;--soft:#b9ada0;--paper:#faf6f0;--mute:#5e5046;--line:#1a14101a;--line-dark:#f6f2ec1f;--rust:#c2380c;--ease:cubic-bezier(.2,0,0,1)}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{font:400 18px/1.55 Bricolage,system-ui,sans-serif;color:var(--ink);background:var(--paper)}
+a{color:inherit;text-underline-offset:4px}
+img,svg{display:block}
+.wrap{max-width:1200px;margin:0 auto;padding:0 32px}
+h1,h2{letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(44px,5.8vw,76px);font-weight:600;line-height:1.02}
+h2{font-size:clamp(34px,4vw,52px);font-weight:500;line-height:1.08}
+h3{font-size:20px;font-weight:500;line-height:1.3}
+:focus-visible{outline:3px solid currentColor;outline-offset:4px;border-radius:4px}
+.hero{background:var(--orange);overflow:hidden}
+header{display:flex;align-items:center;gap:32px;height:88px;position:relative;z-index:2}
+header .home{margin-right:auto}
+.logo{height:56px;width:auto;margin-left:-8px}
+header a{font-weight:500;font-size:16px;text-decoration:none}
+header a:hover{text-decoration:underline}
+.lang{font:500 16px/1 Bricolage,sans-serif;color:inherit;background:none;border:0;padding:12px 0;cursor:pointer}
+.lang:hover{text-decoration:underline;text-underline-offset:4px}
+.split{display:grid;grid-template-columns:1.15fr 1fr;gap:48px;align-items:center;height:clamp(600px,calc(100svh - 88px),760px)}
+.pitch{position:relative;z-index:2;padding-bottom:24px}
+.pitch p{font-size:20px;line-height:1.5;max-width:30em;margin:24px 0 32px}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px}
+.btn{display:inline-block;background:var(--ink);color:var(--cream);font-weight:500;line-height:24px;padding:12px 20px;border-radius:10px;text-decoration:none;transition:background-color .15s var(--ease)}
+.btn:hover{background:#3a2a20}
+.actions a:not(.btn){font-weight:500}
+.tempo{display:flex;align-items:center;gap:16px;margin-top:48px;font-weight:500;font-size:16px;max-width:440px}
+.tempo button{flex:none;width:44px;height:44px;border-radius:10px;border:2px solid var(--ink);background:none;color:var(--ink);cursor:pointer;display:grid;place-items:center}
+.tempo output{flex:none;width:9.5em;font-variant-numeric:tabular-nums}
+input[type=range]{flex:1;min-width:0;appearance:none;-webkit-appearance:none;background:none;height:44px;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--ink)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--ink)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-10px;border-radius:50%;background:var(--cream);border:4px solid var(--ink)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--cream);border:4px solid var(--ink)}
+/* The phone is the body of the metronome: the needle turns on a point at its base. */
+.metronome{position:relative;height:100%;--phone:min(320px,72vw)}
+.metronome .phone{position:absolute;left:50%;top:156px;margin-left:calc(var(--phone)/-2);width:var(--phone);z-index:1}
+.arm{position:absolute;left:50%;top:32px;width:16px;height:860px;margin-left:-8px;border-radius:8px;background:var(--shade);transform-origin:50% 100%;transform:rotate(var(--a))}
+.arm::after{content:"";position:absolute;left:-18px;top:var(--w,60px);width:52px;height:52px;border-radius:50%;background:inherit}
+#needle{background:var(--cream)}
+.phone{border-radius:32px;background:#000;padding:8px}
+.phone img{width:100%;height:auto;border-radius:24px}
+section{padding:120px 0}
+.import .wrap{display:grid;grid-template-columns:1fr 1fr;gap:96px;align-items:center}
+.lead{margin-top:20px;max-width:32em}
+.sources{margin-top:40px}
+.sources div{padding:16px 0;border-top:1px solid var(--line)}
+.sources dt{color:var(--mute);font-size:16px}
+.sources dd{margin:0;font-size:20px;font-weight:500}
+/* The review sheet of the app, with its own colors. */
+.review{background:#181818;color:#fff;border-radius:24px;padding:12px 16px 16px;font-size:16px;line-height:1.4}
+.review::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:#ffffff4d;margin:0 auto 20px}
+.review h3,.review>p{padding:0 4px}
+.review p{color:#b3b3b3}
+.review ul{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:8px}
+.review li{background:#282828;border-radius:10px;padding:16px;display:grid;grid-template-columns:1fr auto;gap:0 16px}
+.review b{font-weight:500}
+.review li>span{font-size:14px;line-height:22px;color:#b3b3b3}
+.review li>span.warn{color:#e5a50a}.review li>span.ok{color:#1ed760}
+.review li p{grid-column:1/-1}
+.review .found{margin-top:8px;font-size:14px}
+.review button{justify-self:start;margin-top:12px;font:500 14px/20px Bricolage,sans-serif;color:#000;background:#1ed760;border:0;border-radius:20px;padding:10px 16px;cursor:pointer;transition:background-color .15s var(--ease)}
+.review button:hover{background:#3be477}
+.look{background:var(--night);color:var(--snow)}
+.look .wrap{display:grid;grid-template-columns:5fr 7fr;grid-template-rows:auto 1fr;gap:64px 80px}
+.look img{width:100%;height:auto;border-radius:24px;outline:1px solid var(--line-dark);outline-offset:-1px}
+.look .cover{grid-row:1/3;grid-column:1}
+.look p{color:var(--soft)}
+.look .words{grid-column:2;grid-row:1}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-self:end}
+.pair p{margin-top:16px;font-size:16px;line-height:1.5}
+.install .wrap{display:grid;grid-template-columns:5fr 7fr;gap:80px;align-items:start}
+.install .btn{margin-top:32px}
+.steps{padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:40px 1fr;padding:24px 0;border-top:1px solid var(--line)}
+.steps li:first-child{border:0;padding-top:8px}
+.steps li::before{content:counter(s);font-size:20px;line-height:1.3;color:var(--rust);font-variant-numeric:tabular-nums;grid-row:1/3}
+.steps p{margin-top:4px;color:var(--mute);max-width:32em}
+.open{padding-top:0}
+.open .wrap{display:grid;grid-template-columns:7fr 4fr;gap:80px;align-items:end}
+.open .wrap::before{content:"";grid-column:1/-1;border-top:1px solid var(--line);margin-bottom:40px}
+.open p{margin:20px 0;max-width:32em}
+.open h3+p{margin:8px 0 16px;color:var(--mute)}
+.open a{color:var(--rust);font-weight:500}
+footer{background:var(--night);color:var(--soft);padding:64px 0;font-size:16px}
+footer p{max-width:46em}
+footer p+p{margin-top:16px}
+footer a{color:var(--snow)}
+@media(max-width:860px){
+ .wrap{padding:0 20px}section{padding:80px 0}
+ header{gap:20px;height:72px}.logo{height:46px}header .hide{display:none}
+ .split{display:block;height:auto;padding-top:32px}.pitch{padding:0}.pitch p{font-size:18px;margin:20px 0 28px}
+ .tempo{margin-top:32px}
+ .metronome{height:520px;--phone:min(260px,68vw);margin-top:24px}
+ .metronome .phone{top:120px}.arm{height:640px;top:24px;width:12px;margin-left:-6px}.arm::after{width:40px;height:40px;left:-14px}
+ .import .wrap,.install .wrap,.open .wrap{grid-template-columns:1fr;gap:48px}
+ .open{padding-top:0}.open .wrap::before{margin:0}
+ .look .wrap{grid-template-columns:1fr;grid-template-rows:none;gap:40px}.look .cover,.look .words{grid-column:1;grid-row:auto}.look .words{order:-1}
+ .look .cover{max-width:320px}.look img{border-radius:20px}.pair{gap:16px}.pair img{border-radius:12px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+/* The 3D hero replaces the flat one, which appears only if the 3D one is late or fails. */
+#scene{display:none}
+.metronome{animation:appear .3s 2.5s both}
+.no-3d .metronome{animation-delay:0s}
+.has-3d .metronome{animation:none;visibility:hidden}
+.has-3d .hero{position:relative}
+.has-3d #scene{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;animation:appear .3s both}
+@keyframes appear{from{opacity:0}}
+</style>
+</head>
+<body>
+<div class="hero"><canvas id="scene" aria-hidden="true"></canvas><div class="wrap">
+<header>
+<a class="home" href="#top" id="top" aria-label="Metro.fy"><svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="-32 -211.52 863.01 291.52"><g transform="translate(0 -179.52) scale(0.47745) translate(-70 -62)"><path d="M256,340 L322,72" stroke="#000000" stroke-width="20" stroke-linecap="round"/><circle cx="308.5" cy="127" r="31" fill="#000000"/><path d="M146,184 L256,350 L366,184 L424,420 H312 L256,366 L200,420 H88 Z" fill="#000000" stroke="#000000" stroke-width="36" stroke-linejoin="round"/></g><g transform="translate(183.61 0)"><path transform="translate(0.00 0) scale(0.20000 -0.20000)" d="M295 -14Q222 -14 171 6Q120 27 88 63Q55 100 40 148Q25 197 25 253Q25 312 40 364Q56 417 88 456Q120 496 169 519Q218 542 284 542Q351 542 399 519Q448 497 478 455Q508 414 518 358Q528 302 519 236L127 230V317L405 322L373 274Q379 321 370 353Q361 384 340 400Q318 416 285 416Q249 416 225 397Q202 378 191 343Q180 308 180 260Q180 179 210 142Q239 105 295 105Q320 105 337 111Q353 117 364 129Q374 140 379 156Q383 172 384 191L530 176Q529 142 517 108Q506 75 479 47Q452 20 406 3Q361 -14 295 -14Z" fill="#000000"/><path transform="translate(110.40 0) scale(0.20000 -0.20000)" d="M253 -12Q160 -12 115 36Q70 84 70 186V402H7L8 511H26Q79 517 102 543Q125 569 131 625L135 648H228V528H351V398H228V199Q228 162 246 146Q264 130 294 130Q309 130 325 134Q340 138 353 145V2Q321 -7 297 -10Q272 -12 253 -12Z" fill="#000000"/><path transform="translate(186.20 0) scale(0.20000 -0.20000)" d="M44 0V275V528H181L182 327H194Q200 407 218 453Q236 500 265 520Q295 540 334 540Q349 540 366 536Q383 533 400 524L392 347Q372 358 352 363Q332 369 314 369Q280 369 256 352Q232 334 219 301Q206 267 205 218V0H44Z" fill="#000000"/><path transform="translate(267.00 0) scale(0.20000 -0.20000)" d="M289 -14Q211 -14 152 17Q92 47 58 109Q25 171 25 264Q25 359 59 421Q94 482 154 512Q215 542 291 542Q370 542 429 511Q489 481 522 419Q555 358 555 264Q555 168 520 106Q485 44 425 15Q365 -14 289 -14ZM293 104Q326 104 347 122Q369 139 381 173Q392 207 392 255Q392 307 380 343Q367 379 344 398Q321 417 286 417Q255 417 233 400Q211 382 200 348Q188 314 188 266Q188 188 216 146Q244 104 293 104Z" fill="#000000"/><path transform="translate(381.40 0) scale(0.20000 -0.20000)" d="M123 -13Q72 -13 46 9Q21 31 21 77Q21 124 46 146Q72 168 123 168Q175 168 201 146Q227 124 227 77Q227 -13 123 -13Z" fill="#000000"/><path transform="translate(426.60 0) scale(0.20000 -0.20000)" d="M89 0V324H14V440L170 431V442Q116 449 87 470Q58 491 47 518Q36 545 36 570Q36 615 60 648Q84 681 127 698Q171 716 226 716Q272 716 309 704Q346 692 373 671L361 524Q335 542 308 552Q281 562 255 562Q225 562 206 549Q187 535 187 506Q187 488 196 475Q205 462 222 455Q239 448 265 448H370V324H248V0H89Z" fill="#000000"/><path transform="translate(503.60 0) scale(0.20000 -0.20000)" d="M237 -164Q204 -164 166 -159Q128 -153 92 -141Q55 -129 25 -111L63 46Q99 12 145 -2Q191 -17 229 -17Q279 -17 313 3Q347 23 364 62Q382 101 382 157L384 248H371Q367 179 345 136Q324 92 290 72Q255 51 208 51Q151 51 113 80Q75 109 56 167Q37 226 37 313V528H198V354Q198 267 216 228Q235 189 274 189Q294 189 310 200Q326 211 337 232Q347 254 353 286Q358 318 358 360V528H519V151Q519 95 508 46Q497 -3 475 -42Q452 -80 419 -108Q385 -135 340 -150Q294 -164 237 -164Z" fill="#000000"/></g></svg></a>
+<a class="hide" href="#import" data-i="n1">Import</a>
+<a class="hide" href="#install" data-i="n2">Install</a>
+<a href="https://github.com/angelmsz/metro.fy">GitHub</a>
+<button class="lang" type="button" lang="es">Español</button>
+</header>
+<main class="split">
+<div class="pitch">
+<h1 data-i="h1">Bring your playlists, set your own tempo</h1>
+<p data-i="sub">Metro.fy is an open source YouTube Music client for Android. It imports your playlists from Spotify, Apple Music, Deezer, Tidal or a file.</p>
+<div class="actions">
+<a class="btn" href="https://github.com/angelmsz/metro.fy/releases/latest" data-i="dl">Download for Android</a>
+<a href="https://github.com/angelmsz/metro.fy" data-i="src">See the code</a>
+</div>
+<div class="tempo">
+<button type="button" id="play" aria-label="Pause the metronome"><svg width="16" height="16" fill="currentColor" aria-hidden="true"><path id="glyph" d="M2 1h4v14H2zM10 1h4v14h-4z"/></svg></button>
+<input type="range" id="bpm" min="40" max="200" value="60" aria-label="Tempo">
+<output for="bpm" id="mark">60 · Larghetto</output>
+</div>
+</div>
+<div class="metronome">
+<i class="arm" style="--a:-27deg;--w:70px"></i><i class="arm" style="--a:-16deg;--w:20px"></i><i class="arm" style="--a:-5deg;--w:64px"></i><i class="arm" style="--a:16deg;--w:72px"></i><i class="arm" style="--a:27deg;--w:36px"></i>
+<i class="arm" id="needle" style="--a:7deg;--w:28px"></i>
+<div class="phone"><img src="img/player.webp" width="640" height="1348" alt="Metro.fy player with the song Glimpse of Us" data-a="a1"></div>
+</div>
+</main>
+</div></div>
+
+<section class="import" id="import"><div class="wrap">
+<div>
+<h2 data-i="ih">Paste a link, keep the playlist</h2>
+<p class="lead" data-i="ip">Metro.fy looks for each song and builds the playlist for you. When a match is not clear it tells you, and you choose the right version.</p>
+<dl class="sources">
+<div><dt data-i="al">With your account or a link</dt><dd>Spotify, Apple Music, Deezer, Tidal</dd></div>
+<div><dt data-i="pl">With a public playlist link</dt><dd>YouTube Music</dd></div>
+<div><dt data-i="fi">From a file</dt><dd>CSV, TSV, M3U, M3U8, JSON</dd></div>
+</dl>
+</div>
+<div class="review">
+<h3 data-i="r">Review imported tracks</h3>
+<p data-i="rp">Tap any track to choose the right version or paste a YouTube link.</p>
+<ul>
+<li><b>SLOW DANCING IN THE DARK</b><span class="warn" id="state" data-i="r1" aria-live="polite">Different version</span><p>Joji</p><p class="found"><span data-i="rs" id="how">Suggested:</span> SLOW DANCING IN THE DARK (Loud Luxury Remix)</p><button type="button" id="add" data-i="rb">Add suggested</button></li>
+<li><b>Die For You</b><span data-i="r2">Needs confirmation</span><p>Joji</p><p class="found"><span data-i="ra">Added as:</span> Die For You – Joji</p></li>
+<li><b data-i="r3n">Rehearsal, March 12</b><span data-i="r3">Not found</span><p data-i="r3p">Unknown artist</p></li>
+</ul>
+</div>
+</div></section>
+
+<section class="look"><div class="wrap">
+<div class="words"><h2 data-i="lh">The cover picks the color</h2><p class="lead" data-i="lp">Open an album and the whole page takes the tone of its artwork</p></div>
+<img class="cover" loading="lazy" src="img/album.webp" width="640" height="1348" alt="Album page" data-a="a4">
+<div class="pair">
+<figure><img loading="lazy" src="img/home.webp" width="640" height="1348" alt="Home screen" data-a="a2"><figcaption><p data-i="s1p">Home opens with daily mixes and new releases from the artists you listen to</p></figcaption></figure>
+<figure><img loading="lazy" src="img/artist.webp" width="640" height="1348" alt="Artist page" data-a="a3"><figcaption><p data-i="s2p">Artist pages show most played songs and albums, without podcasts in between</p></figcaption></figure>
+</div>
+</div></section>
+
+<section class="install" id="install"><div class="wrap">
+<div><h2 data-i="th">Install it from GitHub</h2>
+<a class="btn" href="https://github.com/angelmsz/metro.fy/releases/latest" data-i="dl">Download for Android</a></div>
+<ol class="steps">
+<li><h3 data-i="t1">Download the APK</h3><p data-i="t1p">Open the latest release on your phone and get Metro.fy.apk. You need Android 7 or later.</p></li>
+<li><h3 data-i="t2">Allow the install</h3><p data-i="t2p">Android asks for permission because the app does not come from Google Play</p></li>
+<li><h3 data-i="t3">Leave updates to the app</h3><p data-i="t3p">Metro.fy checks for new versions. On Android 12 or later it can install them by itself.</p></li>
+</ol>
+</div></section>
+
+<section class="open"><div class="wrap">
+<div><h2 data-i="oh">Your library never passes through us</h2><p data-i="op">Metro.fy has no servers, ads or analytics of its own. You can check it yourself, because all the code is public under the GPL-3.0 license.</p><a href="https://github.com/angelmsz/metro.fy/blob/HEAD/PRIVACY.md" data-i="ol">Read about privacy</a></div>
+<div><h3 data-i="bh">Found a bug?</h3><p data-i="bp">Tell us what happened, in English or Spanish. You need a free GitHub account, and you can add screenshots.</p><a href="https://github.com/angelmsz/metro.fy/issues/new?template=issue.yml" data-i="bl">Report a problem</a></div>
+</div></section>
+
+<footer><div class="wrap">
+<p data-h="f1">Made by <a href="https://github.com/angelmsz">angelmsz</a> as a hobby. Metro.fy is a modified version of <a href="https://github.com/MetrolistGroup/Metrolist">Metrolist</a>, created by Mo Agamy and its contributors, and uses code from <a href="https://github.com/dude555afk/Metrofy">Metrofy</a> by dude555afk.</p>
+<p data-h="f2">Metro.fy is not affiliated with those projects, or with YouTube, Google, Spotify, Apple, Deezer or Tidal. Their names belong to their owners.</p>
+</div></footer>
+<script>
+const es={
+n1:"Importar",n2:"Instalar",
+h1:"Trae tus listas y ponlas a tu ritmo",
+sub:"Metro.fy es un cliente de YouTube Music para Android, de código abierto. Importa tus listas de Spotify, Apple Music, Deezer, Tidal o un archivo.",
+dl:"Descargar para Android",src:"Ver el código",
+ih:"Pega un enlace y llévate la lista",
+ip:"Metro.fy busca cada canción y te monta la lista. Si una no está clara te avisa, y tú eliges la versión buena.",
+al:"Con tu cuenta o un enlace",pl:"Con el enlace de una lista pública",fi:"Desde un archivo",
+r:"Revisa las canciones importadas",rp:"Toca una canción para elegir la versión correcta o pega un enlace de YouTube.",
+r1:"Otra versión",rs:"Sugerida:",rb:"Añadir sugerida",r2:"Por confirmar",ra:"Añadida como:",r3n:"Ensayo 12 de marzo",r3:"No encontrada",r3p:"Artista desconocido",rf:"Corregida",
+lh:"La portada pone el color",lp:"Abres un disco y toda la página coge el tono de su portada",
+s1p:"Inicio empieza con mezclas diarias y novedades de los artistas que escuchas",
+s2p:"Cada artista muestra sus canciones más escuchadas y sus álbumes, sin podcasts por medio",
+th:"Instálala desde GitHub",
+t1:"Descarga el APK",t1p:"Abre la última versión en el móvil y baja Metro.fy.apk. Necesitas Android 7 o posterior.",
+t2:"Permite la instalación",t2p:"Android te pide permiso porque la app no viene de Google Play",
+t3:"Deja que se actualice",t3p:"Metro.fy busca versiones nuevas. En Android 12 o posterior puede instalarlas sola.",
+oh:"Tu biblioteca nunca pasa por nosotros",
+op:"Metro.fy no tiene servidores, anuncios ni analíticas propias. Puedes comprobarlo, porque todo el código es público, con licencia GPL-3.0.",
+ol:"Leer sobre privacidad",
+bh:"¿Has encontrado un fallo?",bp:"Cuéntanos qué ha pasado, en español o en inglés. Necesitas una cuenta gratuita de GitHub y puedes añadir capturas.",bl:"Avisar de un fallo",
+a1:"Reproductor de Metro.fy con la canción Glimpse of Us",a2:"Pantalla de inicio",a3:"Página de artista",a4:"Página de álbum",
+f1:'Hecha por <a href="https://github.com/angelmsz">angelmsz</a> como hobby. Metro.fy es una versión modificada de <a href="https://github.com/MetrolistGroup/Metrolist">Metrolist</a>, creada por Mo Agamy y sus colaboradores, y usa código de <a href="https://github.com/dude555afk/Metrofy">Metrofy</a>, de dude555afk.',
+f2:"Metro.fy no está afiliada a esos proyectos, ni a YouTube, Google, Spotify, Apple, Deezer o Tidal. Sus nombres son de sus dueños."};
+const $=s=>document.querySelector(s),langBtn=$(".lang"),en={rf:"Fixed"};
+let spanish=false;
+document.querySelectorAll("[data-i],[data-h],[data-a]").forEach(e=>{if(e.dataset.i)en[e.dataset.i]=e.textContent;if(e.dataset.h)en[e.dataset.h]=e.innerHTML;if(e.dataset.a)en[e.dataset.a]=e.alt});
+function setLang(v){
+ spanish=v;const t=v?es:en;document.documentElement.lang=v?"es":"en";
+ document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t[e.dataset.i]);
+ document.querySelectorAll("[data-h]").forEach(e=>e.innerHTML=t[e.dataset.h]);
+ document.querySelectorAll("[data-a]").forEach(e=>e.alt=t[e.dataset.a]);
+ document.title=v?"Metro.fy, música de código abierto para Android":"Metro.fy, open source music for Android";
+ langBtn.textContent=v?"English":"Español";langBtn.lang=v?"en":"es";label();
+}
+langBtn.onclick=()=>setLang(!spanish);
+$("#add").onclick=e=>{
+ const s=$("#state"),t=spanish?es:en;s.dataset.i="rf";s.className="ok";s.textContent=t.rf;
+ $("#how").dataset.i="ra";$("#how").textContent=t.ra;e.target.remove();
+};
+
+const needle=$("#needle"),bpm=$("#bpm"),mark=$("#mark"),play=$("#play");
+const names=[[60,"Largo"],[66,"Larghetto"],[76,"Adagio"],[108,"Andante"],[120,"Moderato"],[156,"Allegro"],[176,"Vivace"],[999,"Presto"]];
+let running=!matchMedia("(prefers-reduced-motion: reduce)").matches,phase=.3,last=0,frame=0;
+function tick(now){
+ // One beat is one swing from side to side, so half a cycle.
+ if(last)phase+=Math.min(now-last,100)/60000*bpm.value*Math.PI;
+ last=now;needle.style.setProperty("--a",(22*Math.sin(phase)).toFixed(2)+"deg");
+ frame=requestAnimationFrame(tick);
+}
+function label(){
+ play.setAttribute("aria-label",running?(spanish?"Parar el metrónomo":"Pause the metronome"):(spanish?"Poner en marcha el metrónomo":"Start the metronome"));
+ $("#glyph").setAttribute("d",running?"M2 1h4v14H2zM10 1h4v14h-4z":"M3 1l11 7-11 7z");
+}
+function run(v){running=v;cancelAnimationFrame(frame);last=0;if(v)frame=requestAnimationFrame(tick);label()}
+play.onclick=()=>run(!running);
+bpm.oninput=()=>mark.textContent=bpm.value+" · "+names.find(n=>bpm.value<n[0])[1];
+setLang((navigator.language||"").startsWith("es"));run(running);
+</script>
+<script src="metronome.js" defer></script>
+</body>
+</html>

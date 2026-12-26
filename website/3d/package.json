@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "license": "GPL-3.0",
+  "scripts": {
+    "build": "esbuild metronome.js --bundle --minify --format=iife --loader:.webp=dataurl --legal-comments=eof --outfile=../public/metronome.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}

@@ -1,0 +1,7 @@
+- First version of Metro.fy, built on Metrolist 14.2.0
+- Import a public Spotify playlist from its link and correct any song that was not clear
+- New look for Home, artists, albums and the player
+- Restore your playlists from a Metrolist backup
+- Long imports run in the background and can be resumed
+- Playlists show the newest songs first
+- Spanish translation

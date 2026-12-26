@@ -1,0 +1,1207 @@
+/*
+ * Metrolist Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ */
+
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package com.metrolist.shared.ui.metrofy
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.hours
+import com.metrolist.shared.generated.resources.minutes
+import com.metrolist.shared.generated.resources.more_actions
+import com.metrolist.shared.generated.resources.more_options
+import com.metrolist.shared.generated.resources.now_playing
+import com.metrolist.shared.generated.resources.pause
+import com.metrolist.shared.generated.resources.play
+import com.metrolist.shared.generated.resources.play_next
+import com.metrolist.shared.generated.resources.queue
+import com.metrolist.shared.generated.resources.queue_loading
+import com.metrolist.shared.generated.resources.queue_move
+import com.metrolist.shared.generated.resources.remove
+import com.metrolist.shared.generated.resources.shuffle
+import com.metrolist.shared.generated.resources.sleep_timer
+import com.metrolist.shared.generated.resources.sleep_timer_cancel
+import com.metrolist.shared.generated.resources.sleep_timer_end_of_song
+import com.metrolist.shared.generated.resources.sleep_timer_remaining
+import com.metrolist.shared.generated.resources.suggested_tracks
+import com.metrolist.shared.generated.resources.up_next
+import com.metrolist.shared.model.RadioQueueChip
+import com.metrolist.shared.playback.LocalPlayerSession
+import com.metrolist.shared.playback.SleepTimerState
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.components.ChipShelf
+import com.metrolist.shared.ui.components.ContainedLoadingIndicator
+import com.metrolist.shared.ui.components.formatSleepTimerRemaining
+import com.metrolist.shared.ui.haptics.HapticEvent
+import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
+import com.metrolist.shared.ui.icons.MetrofyIcons
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.menu.cursorContextMenu
+import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
+import com.metrolist.shared.ui.navigation.NavigationBackHandler
+import com.metrolist.shared.ui.player.QueueEvent
+import com.metrolist.shared.ui.player.QueueScreenState
+import com.metrolist.shared.ui.player.QueueTrack
+import com.metrolist.shared.ui.player.collectWhilePlayerActive
+import com.metrolist.shared.ui.player.sleepTimerContentDescription
+import com.metrolist.shared.ui.utils.DragScrollableColumn
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
+import kotlin.math.abs
+
+private val queueSheetShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+private val queueArtworkShape = RoundedCornerShape(4.dp)
+private val QUEUE_SWIPE_THRESHOLD = 68.dp
+private val QUEUE_SWIPE_MAX_DRAG = 116.dp
+private val QUEUE_SWIPE_ACTION_ICON_SIZE = 24.dp
+private val QUEUE_SWIPE_ICON_EDGE_ANCHOR = 24.dp
+private const val QUEUE_SWIPE_RUBBER_BAND = 0.28f
+private val QUEUE_SWIPE_SURFACE = Color(0xFF282828)
+private val QUEUE_SWIPE_ICON_IDLE_TINT = Color(0xFFFFFFFF)
+
+@Composable
+fun SpotifyQueueSheet(
+    state: QueueScreenState,
+    onEvent: (QueueEvent) -> Unit,
+    onDismiss: () -> Unit,
+    canControlPlayback: Boolean,
+    reorderEnabled: Boolean,
+    listState: LazyListState,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    modifier: Modifier = Modifier,
+    backHandlerEnabled: Boolean = true,
+    handleDismissalBack: Boolean = true,
+    onShowSleepTimer: (() -> Unit)? = null,
+    onOpenAdvancedQueue: () -> Unit = {},
+) {
+    val hapticManager = rememberMetrolistHaptics()
+    val playerSession = LocalPlayerSession.current
+    val sleepTimerState by playerSession?.sleepTimerState?.collectWhilePlayerActive()
+        ?: remember { mutableStateOf(SleepTimerState()) }
+    var showSleepTimer by remember { mutableStateOf(false) }
+    val isUnlocked = !Settings.shared.isQueueLocked
+    val externalSleepTimer = onShowSleepTimer != null
+
+    val currentTrack =
+        remember(state.tracks, state.suggestedTracks, state.currentEntryKey) {
+            state.tracks.firstOrNull { it.entryKey == state.currentEntryKey }
+                ?: state.suggestedTracks.firstOrNull { it.entryKey == state.currentEntryKey }
+        }
+    val upcomingTracks =
+        remember(state.tracks, state.currentEntryKey) {
+            val currentIndex = state.tracks.indexOfFirst { it.entryKey == state.currentEntryKey }
+            if (currentIndex >= 0) state.tracks.drop(currentIndex + 1) else state.tracks
+        }
+    val allTracks = remember(state.tracks, state.suggestedTracks) { state.tracks + state.suggestedTracks }
+    val canReorder = isUnlocked && canControlPlayback && reorderEnabled
+    val navigationBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val timerOpen = !externalSleepTimer && showSleepTimer && playerSession != null
+    val swipeFeedback = rememberSpotifySwipeFeedback()
+    val playNextLabel = stringResource(Res.string.play_next)
+
+    LaunchedEffect(listState) {
+        listState.scrollToItem(0)
+    }
+
+    NavigationBackHandler(enabled = backHandlerEnabled && (timerOpen || handleDismissalBack)) {
+        if (timerOpen) {
+            showSleepTimer = false
+        } else {
+            onDismiss()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (timerOpen && playerSession != null) {
+            SpotifySleepTimerSheet(
+                state = sleepTimerState,
+                onDismiss = { showSleepTimer = false },
+                onStart = playerSession::startSleepTimer,
+                onStopAfterCurrentSong = playerSession::stopAfterCurrentSong,
+                onCancelTimer = playerSession::cancelSleepTimer,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onEvent(QueueEvent.Dismiss) },
+                        ),
+            )
+
+            Surface(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.62f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                shape = queueSheetShape,
+                color = SpotifyColors.SheetBackground,
+                contentColor = SpotifyColors.TextPrimary,
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                                ),
+                            ),
+                ) {
+                    SpotifyQueueSheetHandle()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(Res.string.queue),
+                                color = SpotifyColors.TextPrimary,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.4).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val originName = state.playlist?.name?.takeIf { it.isNotBlank() }
+                            if (originName != null) {
+                                Text(
+                                    text = listOf(stringResource(Res.string.now_playing), originName).joinToString(" "),
+                                    color = SpotifyColors.TextSecondary,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                        }
+                        SpotifyIconButton(
+                            icon = MetrolistIcons.Outlined.Tune,
+                            contentDescription = stringResource(Res.string.more_actions),
+                            onClick = onOpenAdvancedQueue,
+                            tint = SpotifyColors.TextSecondary,
+                            iconSize = 22.dp,
+                        )
+                    }
+
+                    if (state.chips.isNotEmpty()) {
+                        Spacer(Modifier.height(2.dp))
+                        ChipShelf(
+                            options = state.chips,
+                            selectedOption = state.chips.firstOrNull(RadioQueueChip::isSelected),
+                            onSelectionChange = { chip -> chip?.let { onEvent(QueueEvent.SelectChip(it.id)) } },
+                            label = { chip -> chip.title },
+                            selectionRequired = true,
+                        )
+                    }
+
+                    if (currentTrack != null) {
+                        SpotifyCurrentTrackRow(
+                            track = currentTrack,
+                            isPlaying = state.isPlaying,
+                            canControlPlayback = canControlPlayback,
+                            onTogglePlayPause = { onEvent(QueueEvent.TogglePlayPause) },
+                            onOpenMenu = { onEvent(QueueEvent.OpenTrackMenu(currentTrack.entryKey)) },
+                        )
+                    }
+
+                    if (upcomingTracks.isNotEmpty()) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (state.isShuffleOn) {
+                                Icon(
+                                    imageVector = MetrofyIcons.Shuffle,
+                                    contentDescription = null,
+                                    tint = SpotifyColors.TextSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(if (state.isShuffleOn) Res.string.shuffle else Res.string.up_next),
+                                color = SpotifyColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    val reorderableState =
+                        rememberReorderableLazyListState(listState) { from, to ->
+                            val fromTrack = allTracks.firstOrNull { it.uniqueKey == from.key }
+                            val toTrack = state.tracks.firstOrNull { it.uniqueKey == to.key }
+                            if (!Settings.shared.isQueueLocked && fromTrack != null && toTrack != null) {
+                                // Keep the viewport at its current index and offset while row keys move.
+                                listState.requestScrollToItem(
+                                    listState.firstVisibleItemIndex,
+                                    listState.firstVisibleItemScrollOffset,
+                                )
+                                hapticManager.perform(HapticEvent.DRAG_SNAP)
+                                onEvent(QueueEvent.ReorderTrack(fromTrack.entryKey, toTrack.entryKey))
+                            }
+                        }
+                    val isDragging = reorderableState.isAnyItemDragging
+                    LaunchedEffect(isDragging) {
+                        if (!isDragging) onEvent(QueueEvent.CommitReorder)
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (upcomingTracks.isEmpty() && state.suggestedTracks.isEmpty() && currentTrack == null) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                if (state.isQueueLoading) {
+                                    ContainedLoadingIndicator(
+                                        Modifier.size(24.dp),
+                                        label = stringResource(Res.string.queue_loading),
+                                    )
+                                }
+                            }
+                        } else {
+                            DragScrollableColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 8.dp),
+                            ) {
+                                itemsIndexed(
+                                    items = upcomingTracks,
+                                    key = { _, item -> item.uniqueKey },
+                                    contentType = { _, _ -> "spotify-queue-track" },
+                                ) { upcomingIndex, track ->
+                                    val firstUpcoming = upcomingTracks.firstOrNull()
+                                    ReorderableItem(
+                                        state = reorderableState,
+                                        key = track.uniqueKey,
+                                        enabled = canReorder && track.canRemove,
+                                    ) { itemDragging ->
+                                        val dragModifier =
+                                            if (canReorder && track.canRemove) {
+                                                Modifier.draggableHandle(
+                                                    enabled = canReorder,
+                                                    onDragStarted = {
+                                                        hapticManager.perform(HapticEvent.DRAG_START)
+                                                    },
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        val swipeUnlocked =
+                                            isUnlocked &&
+                                                canControlPlayback &&
+                                                state.selectedEntryKeys.isEmpty() &&
+                                                !isDragging &&
+                                                !itemDragging
+                                        val canSwipeNext =
+                                            swipeUnlocked &&
+                                                reorderEnabled &&
+                                                track.canRemove &&
+                                                upcomingIndex > 0 &&
+                                                firstUpcoming != null &&
+                                                firstUpcoming.entryKey != track.entryKey
+                                        SpotifyQueueTrackRow(
+                                            track = track,
+                                            canControlPlayback = canControlPlayback,
+                                            showDragHandle = isUnlocked && track.canRemove && canControlPlayback,
+                                            dragHandleModifier = dragModifier,
+                                            onClick = { onEvent(QueueEvent.PlayTrack(track.entryKey)) },
+                                            onOpenMenu = { onEvent(QueueEvent.OpenTrackMenu(track.entryKey)) },
+                                            isDragging = itemDragging,
+                                            swipeEnabled = swipeUnlocked,
+                                            allowSwipeRight = canSwipeNext,
+                                            allowSwipeLeft = swipeUnlocked && track.canRemove,
+                                            onSwipeRight = {
+                                                if (firstUpcoming != null && firstUpcoming.entryKey != track.entryKey) {
+                                                    onEvent(QueueEvent.ReorderTrack(track.entryKey, firstUpcoming.entryKey))
+                                                    onEvent(QueueEvent.CommitReorder)
+                                                    hapticManager.perform(HapticEvent.CONFIRM)
+                                                    swipeFeedback.show(playNextLabel)
+                                                }
+                                            },
+                                            onSwipeLeft = {
+                                                onEvent(QueueEvent.RemoveTrack(track.entryKey))
+                                                hapticManager.perform(HapticEvent.CONFIRM)
+                                            },
+                                        )
+                                    }
+                                }
+                                if (state.suggestedTracks.isNotEmpty()) {
+                                    item(key = "spotify-queue-suggested-heading", contentType = "heading") {
+                                        Text(
+                                            text = stringResource(Res.string.suggested_tracks),
+                                            color = SpotifyColors.TextSecondary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 4.dp),
+                                        )
+                                    }
+                                    items(
+                                        items = state.suggestedTracks,
+                                        key = { it.uniqueKey },
+                                        contentType = { "spotify-queue-suggested-track" },
+                                    ) { track ->
+                                        SpotifyQueueTrackRow(
+                                            track = track,
+                                            canControlPlayback = canControlPlayback,
+                                            showDragHandle = false,
+                                            dragHandleModifier = Modifier,
+                                            onClick = { onEvent(QueueEvent.PlayTrack(track.entryKey)) },
+                                            onOpenMenu = { onEvent(QueueEvent.OpenTrackMenu(track.entryKey)) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SpotifyQueueFooter(
+                        isShuffleOn = state.isShuffleOn,
+                        sleepTimerState = sleepTimerState,
+                        canControlPlayback = canControlPlayback,
+                        timerEnabled = playerSession != null || externalSleepTimer,
+                        onToggleShuffle = { onEvent(QueueEvent.ToggleShuffle) },
+                        onShowSleepTimer = {
+                            val callback = onShowSleepTimer
+                            if (callback != null) {
+                                callback()
+                            } else if (playerSession != null) {
+                                showSleepTimer = true
+                            }
+                        },
+                    )
+                }
+            }
+
+            SpotifySwipeFeedbackBanner(
+                state = swipeFeedback,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 86.dp + navigationBarBottomPadding),
+            )
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 84.dp + navigationBarBottomPadding),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpotifyQueueSheetHandle() {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(SpotifyColors.SheetHandle),
+        )
+    }
+}
+
+@Composable
+private fun SpotifyCurrentTrackRow(
+    track: QueueTrack,
+    isPlaying: Boolean,
+    canControlPlayback: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onOpenMenu: () -> Unit,
+) {
+    val contextMenu = rememberCursorContextMenuState()
+    LaunchedEffect(contextMenu.expanded) {
+        if (contextMenu.expanded) {
+            onOpenMenu()
+            contextMenu.dismiss()
+        }
+    }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .cursorContextMenu(contextMenu)
+                .combinedClickable(
+                    onClick = { if (canControlPlayback) onTogglePlayPause() },
+                    onLongClickLabel = stringResource(Res.string.more_options),
+                    onLongClick = onOpenMenu,
+                ).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SpotifyArtwork(
+            url = track.thumbnailUrl,
+            modifier = Modifier.size(56.dp),
+            shape = queueArtworkShape,
+            contentDescription = track.title,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SpotifyNowPlayingBars(
+                    isPlaying = isPlaying,
+                    color = SpotifyColors.Accent,
+                )
+                Text(
+                    text = track.title,
+                    color = if (isPlaying) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (track.isExplicit) SpotifyExplicitBadge()
+                Text(
+                    text = track.artist,
+                    color = SpotifyColors.TextSecondary,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        SpotifyCircleButton(
+            icon = if (isPlaying) MetrofyIcons.Pause else MetrofyIcons.Play,
+            contentDescription = stringResource(if (isPlaying) Res.string.pause else Res.string.play),
+            onClick = onTogglePlayPause,
+            background = Color.White,
+            tint = SpotifyColors.OnAccent,
+            size = 40.dp,
+            iconSize = 20.dp,
+            enabled = canControlPlayback,
+        )
+    }
+}
+
+@Composable
+private fun SpotifyQueueTrackRow(
+    track: QueueTrack,
+    canControlPlayback: Boolean,
+    showDragHandle: Boolean,
+    dragHandleModifier: Modifier,
+    onClick: () -> Unit,
+    onOpenMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+    isDragging: Boolean = false,
+    swipeEnabled: Boolean = false,
+    allowSwipeRight: Boolean = false,
+    allowSwipeLeft: Boolean = false,
+    onSwipeRight: () -> Unit = {},
+    onSwipeLeft: () -> Unit = {},
+) {
+    val contextMenu = rememberCursorContextMenuState()
+    val moveDescription = stringResource(Res.string.queue_move)
+    val swipeNextDescription = stringResource(Res.string.play_next)
+    val swipeRemoveDescription = stringResource(Res.string.remove)
+    LaunchedEffect(contextMenu.expanded) {
+        if (contextMenu.expanded) {
+            onOpenMenu()
+            contextMenu.dismiss()
+        }
+    }
+
+    val canSwipe = swipeEnabled && (allowSwipeRight || allowSwipeLeft)
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val thresholdPx = with(density) { QUEUE_SWIPE_THRESHOLD.toPx() }
+    val maxDragPx = with(density) { QUEUE_SWIPE_MAX_DRAG.toPx() }
+    val offsetX = remember { Animatable(0f) }
+    val currentOnSwipeRight by rememberUpdatedState(onSwipeRight)
+    val currentOnSwipeLeft by rememberUpdatedState(onSwipeLeft)
+
+    LaunchedEffect(canSwipe) {
+        if (!canSwipe && offsetX.value != 0f) {
+            offsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+            )
+        }
+    }
+
+    val currentOffset = offsetX.value
+    val absOffset = abs(currentOffset)
+    val progress = (absOffset / thresholdPx).coerceIn(0f, 1f)
+    val crossedThreshold = absOffset >= thresholdPx
+    val revealWidth = with(density) { absOffset.toDp() }
+    val swipingRight = currentOffset > 0f
+    val swipeAccent = if (swipingRight) SpotifyColors.Accent else SpotifyColors.Negative
+
+    val swipeBackground by
+        animateColorAsState(
+            targetValue =
+                if (crossedThreshold) {
+                    swipeAccent
+                } else {
+                    lerp(QUEUE_SWIPE_SURFACE, swipeAccent, progress * 0.6f)
+                },
+            animationSpec = tween(160),
+            label = "queueSwipeBackground",
+        )
+    val swipeIconTint by
+        animateColorAsState(
+            targetValue =
+                if (crossedThreshold) {
+                    if (swipingRight) SpotifyColors.OnAccent else Color.White
+                } else {
+                    QUEUE_SWIPE_ICON_IDLE_TINT
+                },
+            animationSpec = tween(160),
+            label = "queueSwipeIconTint",
+        )
+    val swipeIconScale by
+        animateFloatAsState(
+            targetValue = if (crossedThreshold) 1.18f else 0.72f + 0.28f * progress,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+            label = "queueSwipeIconScale",
+        )
+    val swipeIconAlpha = (progress * 1.4f).coerceIn(0f, 1f)
+
+    val rowBackground by
+        animateColorAsState(
+            targetValue = if (isDragging) SpotifyColors.Elevated else SpotifyColors.SheetBackground,
+            animationSpec = tween(140),
+            label = "queueRowDragBackground",
+        )
+    val dragScale by
+        animateFloatAsState(
+            targetValue = if (isDragging) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            label = "queueRowDragScale",
+        )
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clipToBounds(),
+    ) {
+        if (currentOffset > 0.5f && allowSwipeRight) {
+            QueueSwipeActionStrip(
+                revealWidth = revealWidth,
+                anchoredToEnd = false,
+                backgroundColor = swipeBackground,
+                iconTint = swipeIconTint,
+                iconScale = swipeIconScale,
+                iconAlpha = swipeIconAlpha,
+                icon = MetrofyIcons.AddToQueue,
+                contentDescription = swipeNextDescription,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else if (currentOffset < -0.5f && allowSwipeLeft) {
+            QueueSwipeActionStrip(
+                revealWidth = revealWidth,
+                anchoredToEnd = true,
+                backgroundColor = swipeBackground,
+                iconTint = swipeIconTint,
+                iconScale = swipeIconScale,
+                iconAlpha = swipeIconAlpha,
+                icon = MetrofyIcons.Close,
+                contentDescription = swipeRemoveDescription,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationX = offsetX.value
+                        scaleX = 1f + 0.018f * dragScale
+                        scaleY = 1f + 0.018f * dragScale
+                    }.background(rowBackground)
+                    .padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .then(
+                            if (canSwipe) {
+                                Modifier.pointerInput(
+                                    canSwipe,
+                                    allowSwipeRight,
+                                    allowSwipeLeft,
+                                    thresholdPx,
+                                    maxDragPx,
+                                ) {
+                                    var thresholdHapticTriggered = false
+                                    val minOffset = if (allowSwipeLeft) -maxDragPx else 0f
+                                    val maxOffset = if (allowSwipeRight) maxDragPx else 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = {
+                                            thresholdHapticTriggered = false
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            val clamped =
+                                                queueResistedSwipeOffset(
+                                                    current = offsetX.value,
+                                                    dragAmount = dragAmount,
+                                                    thresholdPx = thresholdPx,
+                                                    minOffset = minOffset,
+                                                    maxOffset = maxOffset,
+                                                )
+                                            if (clamped != offsetX.value) {
+                                                change.consume()
+                                                scope.launch { offsetX.snapTo(clamped) }
+                                            }
+                                            val nowPast =
+                                                abs(clamped) >= thresholdPx &&
+                                                    (if (clamped > 0f) allowSwipeRight else allowSwipeLeft)
+                                            if (nowPast && !thresholdHapticTriggered) {
+                                                thresholdHapticTriggered = true
+                                                haptic.performHapticFeedback(
+                                                    HapticFeedbackType.GestureThresholdActivate,
+                                                )
+                                            } else if (!nowPast) {
+                                                thresholdHapticTriggered = false
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            val finalOffset = offsetX.value
+                                            if (finalOffset >= thresholdPx && allowSwipeRight) {
+                                                currentOnSwipeRight()
+                                            } else if (finalOffset <= -thresholdPx && allowSwipeLeft) {
+                                                currentOnSwipeLeft()
+                                            }
+                                            scope.launch {
+                                                offsetX.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec =
+                                                        spring(
+                                                            dampingRatio = 0.85f,
+                                                            stiffness = Spring.StiffnessMediumLow,
+                                                        ),
+                                                )
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            scope.launch {
+                                                offsetX.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec =
+                                                        spring(
+                                                            dampingRatio = 0.85f,
+                                                            stiffness = Spring.StiffnessMediumLow,
+                                                        ),
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ).cursorContextMenu(contextMenu)
+                        .combinedClickable(
+                            onClick = { if (canControlPlayback) onClick() },
+                            onLongClickLabel = stringResource(Res.string.more_options),
+                            onLongClick = onOpenMenu,
+                        ).padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SpotifyArtwork(
+                    url = track.thumbnailUrl,
+                    modifier = Modifier.size(48.dp),
+                    shape = queueArtworkShape,
+                    contentDescription = track.title,
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        color = SpotifyColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (track.isExplicit) SpotifyExplicitBadge()
+                        Text(
+                            text = track.artist,
+                            color = SpotifyColors.TextSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            if (showDragHandle) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(44.dp)
+                            .semantics { contentDescription = moveDescription }
+                            .then(dragHandleModifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MetrolistIcons.Outlined.DragHandle,
+                        contentDescription = null,
+                        tint = SpotifyColors.TextSecondary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueSwipeActionStrip(
+    revealWidth: Dp,
+    anchoredToEnd: Boolean,
+    backgroundColor: Color,
+    iconTint: Color,
+    iconScale: Float,
+    iconAlpha: Float,
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val iconCenterFromEdge = (revealWidth / 2f).coerceAtMost(QUEUE_SWIPE_ICON_EDGE_ANCHOR)
+    val iconTranslationPx =
+        with(density) {
+            (iconCenterFromEdge - QUEUE_SWIPE_ACTION_ICON_SIZE / 2f).toPx()
+        }
+    val contentAlignment = if (anchoredToEnd) Alignment.CenterEnd else Alignment.CenterStart
+    Box(
+        modifier = modifier,
+        contentAlignment = contentAlignment,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .width(revealWidth)
+                    .fillMaxHeight()
+                    .clipToBounds()
+                    .background(backgroundColor),
+            contentAlignment = contentAlignment,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier =
+                    Modifier
+                        .size(QUEUE_SWIPE_ACTION_ICON_SIZE)
+                        .graphicsLayer {
+                            translationX = if (anchoredToEnd) -iconTranslationPx else iconTranslationPx
+                            scaleX = iconScale
+                            scaleY = iconScale
+                            alpha = iconAlpha
+                        },
+            )
+        }
+    }
+}
+
+private fun queueResistedSwipeOffset(
+    current: Float,
+    dragAmount: Float,
+    thresholdPx: Float,
+    minOffset: Float,
+    maxOffset: Float,
+): Float {
+    val proposed = current + dragAmount
+    val proposedAbs = abs(proposed)
+    val currentAbs = abs(current)
+    val resisted =
+        when {
+            proposedAbs <= thresholdPx -> {
+                proposed
+            }
+
+            proposedAbs <= currentAbs -> {
+                proposed
+            }
+
+            current != 0f && current * proposed < 0f -> {
+                proposed
+            }
+
+            currentAbs >= thresholdPx -> {
+                val overshoot = currentAbs - thresholdPx
+                val resistance = QUEUE_SWIPE_RUBBER_BAND / (1f + overshoot / thresholdPx)
+                current + dragAmount * resistance
+            }
+
+            else -> {
+                val direction = if (proposed > 0f) 1f else -1f
+                val beyondThreshold = proposedAbs - thresholdPx
+                direction * (thresholdPx + beyondThreshold * QUEUE_SWIPE_RUBBER_BAND)
+            }
+        }
+    return resisted.coerceIn(minOffset, maxOffset)
+}
+
+@Composable
+private fun SpotifyQueueFooter(
+    isShuffleOn: Boolean,
+    sleepTimerState: SleepTimerState,
+    canControlPlayback: Boolean,
+    timerEnabled: Boolean,
+    onToggleShuffle: () -> Unit,
+    onShowSleepTimer: () -> Unit,
+) {
+    val hapticManager = rememberMetrolistHaptics()
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .navigationBarsPadding(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SpotifyQueueFooterButton(
+            icon = MetrofyIcons.Shuffle,
+            label = stringResource(Res.string.shuffle),
+            contentDescription = stringResource(Res.string.shuffle),
+            active = isShuffleOn,
+            enabled = canControlPlayback,
+            onClick = {
+                hapticManager.perform(HapticEvent.PRESS)
+                onToggleShuffle()
+            },
+            modifier = Modifier.weight(1f),
+        )
+        SpotifyQueueFooterButton(
+            icon = MetrofyIcons.SleepTimer,
+            label = stringResource(Res.string.sleep_timer),
+            contentDescription = sleepTimerContentDescription(sleepTimerState),
+            active = sleepTimerState.isActive,
+            enabled = canControlPlayback && timerEnabled,
+            onClick = {
+                hapticManager.perform(HapticEvent.PRESS)
+                onShowSleepTimer()
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SpotifyQueueFooterButton(
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val background by
+        animateColorAsState(
+            targetValue = if (active) SpotifyColors.Accent.copy(alpha = 0.18f) else SpotifyColors.Elevated,
+            animationSpec = tween(160),
+            label = "queueFooterBackground",
+        )
+    val content by
+        animateColorAsState(
+            targetValue = if (active) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+            animationSpec = tween(160),
+            label = "queueFooterContent",
+        )
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(58.dp).semantics { this.contentDescription = contentDescription },
+        shape = RoundedCornerShape(10.dp),
+        color = background,
+        contentColor = content,
+        border = if (active) BorderStroke(1.dp, SpotifyColors.Accent.copy(alpha = 0.6f)) else null,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun SpotifySleepTimerSheet(
+    state: SleepTimerState,
+    onDismiss: () -> Unit,
+    onStart: (durationMs: Long, fadeOut: Boolean, finishCurrentSong: Boolean) -> Unit,
+    onStopAfterCurrentSong: (fadeOut: Boolean) -> Unit,
+    onCancelTimer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val defaults = remember { Settings.shared.sleepTimerDefaults }
+    val hapticManager = rememberMetrolistHaptics()
+    val minuteOptions = remember { listOf(5, 10, 15, 30, 45, 60) }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+        )
+
+        Surface(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.60f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            shape = queueSheetShape,
+            color = SpotifyColors.SheetBackground,
+            contentColor = SpotifyColors.TextPrimary,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                            ),
+                        ),
+            ) {
+                SpotifyQueueSheetHandle()
+                Text(
+                    text = stringResource(Res.string.sleep_timer),
+                    color = SpotifyColors.TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                )
+                if (state.isActive) {
+                    Text(
+                        text = stringResource(Res.string.sleep_timer_remaining, formatSleepTimerRemaining(state.remainingMs)),
+                        color = SpotifyColors.TextSecondary,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = SpotifyColors.Divider)
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                ) {
+                    minuteOptions.forEach { minutes ->
+                        val label =
+                            if (minutes >= 60 && minutes % 60 == 0) {
+                                val hours = minutes / 60
+                                pluralStringResource(Res.plurals.hours, hours, hours)
+                            } else {
+                                pluralStringResource(Res.plurals.minutes, minutes, minutes)
+                            }
+                        SpotifySleepTimerOption(
+                            label = label,
+                            onClick = {
+                                hapticManager.perform(HapticEvent.PRESS)
+                                onStart(minutes * 60_000L, defaults.fadeOut, defaults.finishCurrentSong)
+                                onDismiss()
+                            },
+                        )
+                    }
+                    SpotifySleepTimerOption(
+                        label = stringResource(Res.string.sleep_timer_end_of_song),
+                        onClick = {
+                            hapticManager.perform(HapticEvent.PRESS)
+                            onStopAfterCurrentSong(defaults.fadeOut)
+                            onDismiss()
+                        },
+                    )
+                    if (state.isActive) {
+                        HorizontalDivider(thickness = 0.5.dp, color = SpotifyColors.Divider)
+                        SpotifySleepTimerOption(
+                            label = stringResource(Res.string.sleep_timer_cancel),
+                            onClick = {
+                                hapticManager.perform(HapticEvent.PRESS)
+                                onCancelTimer()
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotifySleepTimerOption(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = SpotifyColors.TextPrimary,
+            fontSize = 17.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
