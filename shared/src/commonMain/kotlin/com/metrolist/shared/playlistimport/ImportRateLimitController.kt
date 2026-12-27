@@ -1,5 +1,6 @@
 package com.metrolist.shared.playlistimport
 
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -12,6 +13,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.Volatile
+import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
@@ -27,7 +30,13 @@ class ImportRateLimitController(
     private val jitterMs: (Long, Long) -> Long = { from, until -> Random.nextLong(from, until) },
     private val isNetworkConnected: (() -> Boolean)? = null,
     private val maxTransientAttempts: Int = DEFAULT_MAX_TRANSIENT_ATTEMPTS,
+    private val onRequestCompleted: ((durationMs: Long, error: Throwable?) -> Unit)? = null,
+    private val loadPersistedCooldown: (() -> Pair<Long, Int>)? = null,
+    private val savePersistedCooldown: ((untilMs: Long, strikes: Int) -> Unit)? = null,
 ) {
+    @Volatile
+    var debugBlockLogger: ((String) -> Unit)? = null
+
     enum class CircuitState {
         CLOSED,
         OPEN,
@@ -66,6 +75,7 @@ class ImportRateLimitController(
 
     private var state: CircuitState = CircuitState.CLOSED
     private var currentRatePerSec: Double = INITIAL_RATE_PER_SEC
+    private var adaptiveCeilingRatePerSec: Double = MAX_RATE_PER_SEC
     private var targetConcurrency: Int = INITIAL_CONCURRENCY
     private var activeRequests: Int = 0
     private var consecutiveSuccesses: Int = 0
@@ -80,9 +90,31 @@ class ImportRateLimitController(
     private var manualScopeDepth: Int = 0
     private var activeManualRequests: Int = 0
     private var manualReleasedSignal: CompletableDeferred<Unit>? = null
+    private var sessionRequestCount: Int = 0
+
+    @Volatile
+    private var largeImportMode: Boolean = false
+
+    @Volatile
+    private var lockedAfterBlock: Boolean = false
+    private var breatherRequestCounter: Int = 0
+    private val sessionRequestCountState = MutableStateFlow(0)
+    private val openStrikesState = MutableStateFlow(0)
+
+    val isLargeImportMode: Boolean
+        get() = largeImportMode
+
+    val isLockedAfterBlock: Boolean
+        get() = lockedAfterBlock
 
     val currentConcurrency: Int
         get() = concurrencyState.value
+
+    val currentSessionRequestCount: Int
+        get() = sessionRequestCountState.value
+
+    val currentOpenStrikes: Int
+        get() = openStrikesState.value
 
     val currentState: CircuitState
         get() = circuitStateFlow.value
@@ -132,10 +164,16 @@ class ImportRateLimitController(
         mutex.withLock {
             updateState(CircuitState.CLOSED)
             updateRate(INITIAL_RATE_PER_SEC)
+            adaptiveCeilingRatePerSec = MAX_RATE_PER_SEC
             updateConcurrency(INITIAL_CONCURRENCY)
             consecutiveSuccesses = 0
             nextPermitMs = 0L
-            openStrikes = 0
+            setOpenStrikes(0)
+            largeImportMode = false
+            lockedAfterBlock = false
+            breatherRequestCounter = 0
+            sessionRequestCount = 0
+            sessionRequestCountState.value = 0
             updateCooldown(0L)
             openEpoch++
             rotatedOpenEpoch = -1L
@@ -145,6 +183,24 @@ class ImportRateLimitController(
             slotReleasedSignal?.complete(Unit)
             slotReleasedSignal = null
             throttleHitsState.value = 0
+            savePersistedCooldown?.invoke(0L, 0)
+        }
+    }
+
+    suspend fun beginImportSession(expectedUncachedTracks: Int) {
+        mutex.withLock {
+            hydratePersistedCooldownLocked()
+            val now = nowMs()
+            if (expectedUncachedTracks >= LARGE_IMPORT_TRACK_THRESHOLD) {
+                largeImportMode = true
+                updateRate(minOf(currentRatePerSec, LARGE_IMPORT_RATE_PER_SEC))
+                adaptiveCeilingRatePerSec = minOf(adaptiveCeilingRatePerSec, LARGE_IMPORT_RATE_PER_SEC)
+                updateConcurrency(LARGE_IMPORT_CONCURRENCY)
+            } else if (now >= cooldownUntilMs && openStrikes == 0) {
+                largeImportMode = false
+                lockedAfterBlock = false
+            }
+            breatherRequestCounter = 0
         }
     }
 
@@ -152,11 +208,14 @@ class ImportRateLimitController(
 
     fun isRateLimitOrBlockError(error: Throwable): Boolean = Companion.isRateLimitOrBlockError(error)
 
+    fun extractRetryAfterMs(error: Throwable): Long? = Companion.extractRetryAfterMs(error)
+
     suspend fun <T> execute(
         onRotateSession: suspend () -> Unit = {},
         onCooldown: (resumeAtEpochMs: Long) -> Unit = {},
         priority: ImportPriority = ImportPriority.MANUAL,
         maxAttempts: Int = maxTransientAttempts,
+        failFastOnBlock: Boolean = false,
         block: suspend () -> T,
     ): T {
         val isManual = priority == ImportPriority.MANUAL
@@ -179,7 +238,18 @@ class ImportRateLimitController(
                             markSessionRotated(permit.rotationEpoch)
                         }
                     }
-                    val result = block()
+                    val requestStartMs = nowMs()
+                    val result =
+                        try {
+                            block().also {
+                                onRequestCompleted?.invoke((nowMs() - requestStartMs).coerceAtLeast(0L), null)
+                            }
+                        } catch (error: Throwable) {
+                            if (error !is CancellationException) {
+                                onRequestCompleted?.invoke((nowMs() - requestStartMs).coerceAtLeast(0L), error)
+                            }
+                            throw error
+                        }
                     withContext(NonCancellable) {
                         recordSuccess(permit)
                     }
@@ -201,13 +271,17 @@ class ImportRateLimitController(
                         throw error
                     }
                     val isBlockError = isRateLimitOrBlockError(error)
+                    val retryAfterMs = extractRetryAfterMs(error)
                     val resumeAt =
                         withContext(NonCancellable) {
-                            recordTransientFailure(permit, isBlockError)
+                            recordTransientFailure(permit, isBlockError, retryAfterMs, error)
                         }
                     outcomeRecorded = true
                     if (resumeAt != null) {
                         onCooldown(resumeAt)
+                    }
+                    if (isBlockError && failFastOnBlock) {
+                        throw error
                     }
                     transientAttempts++
                     if (transientAttempts >= maxAttempts) {
@@ -246,6 +320,7 @@ class ImportRateLimitController(
 
             val decision: AcquireDecision =
                 mutex.withLock {
+                    hydratePersistedCooldownLocked()
                     if (priority == ImportPriority.BACKGROUND && (manualScopeDepth > 0 || activeManualRequests > 0)) {
                         val signal =
                             manualReleasedSignal
@@ -272,6 +347,7 @@ class ImportRateLimitController(
                                     halfOpenCanaryInFlight = true
                                     halfOpenCanaryDone = CompletableDeferred()
                                     activeRequests++
+                                    incrementSessionRequests()
                                     AcquireDecision.Granted(
                                         Permit(
                                             isCanary = true,
@@ -287,6 +363,7 @@ class ImportRateLimitController(
                                     halfOpenCanaryInFlight = true
                                     halfOpenCanaryDone = CompletableDeferred()
                                     activeRequests++
+                                    incrementSessionRequests()
                                     AcquireDecision.Granted(
                                         Permit(
                                             isCanary = true,
@@ -301,9 +378,14 @@ class ImportRateLimitController(
                             }
 
                             CircuitState.CLOSED -> {
+                                val sustained = sessionRequestCount >= SUSTAINED_REQUEST_THRESHOLD
                                 val effectiveConcurrency =
-                                    if (priority == ImportPriority.BACKGROUND) {
-                                        BACKGROUND_MAX_CONCURRENCY
+                                    if (priority == ImportPriority.BACKGROUND ||
+                                        largeImportMode ||
+                                        lockedAfterBlock ||
+                                        sustained
+                                    ) {
+                                        1
                                     } else {
                                         targetConcurrency
                                     }
@@ -312,26 +394,55 @@ class ImportRateLimitController(
                                     AcquireDecision.WaitSignal(signal)
                                 } else {
                                     val now = nowMs()
-                                    val remaining = nextPermitMs - now
-                                    if (remaining > 0L) {
-                                        AcquireDecision.WaitDelay(delayMs = remaining)
+                                    if (
+                                        (largeImportMode || sustained) &&
+                                        breatherRequestCounter >= BREATHER_EVERY_REQUESTS
+                                    ) {
+                                        breatherRequestCounter = 0
+                                        val breatherMs =
+                                            BREATHER_DURATION_MS + jitterMs(0L, BREATHER_JITTER_MAX_MS).coerceAtLeast(0L)
+                                        nextPermitMs = maxOf(now, nextPermitMs) + breatherMs
+                                        AcquireDecision.WaitDelay(delayMs = (nextPermitMs - now).coerceAtLeast(1L))
                                     } else {
-                                        val effectiveRate =
-                                            if (priority == ImportPriority.BACKGROUND) {
-                                                minOf(currentRatePerSec, BACKGROUND_MAX_RATE_PER_SEC)
-                                            } else {
-                                                currentRatePerSec
+                                        val remaining = nextPermitMs - now
+                                        if (remaining > 0L) {
+                                            AcquireDecision.WaitDelay(delayMs = remaining)
+                                        } else {
+                                            var effectiveRate =
+                                                if (priority == ImportPriority.BACKGROUND) {
+                                                    minOf(currentRatePerSec, BACKGROUND_MAX_RATE_PER_SEC, adaptiveCeilingRatePerSec)
+                                                } else {
+                                                    minOf(currentRatePerSec, adaptiveCeilingRatePerSec)
+                                                }
+                                            if (largeImportMode || sustained) {
+                                                effectiveRate = minOf(effectiveRate, LARGE_IMPORT_RATE_PER_SEC)
                                             }
-                                        val intervalMs = (1000.0 / effectiveRate).toLong().coerceAtLeast(1L)
-                                        nextPermitMs = maxOf(now, nextPermitMs) + intervalMs
-                                        activeRequests++
-                                        AcquireDecision.Granted(
-                                            Permit(
-                                                isCanary = false,
-                                                needsSessionRotation = false,
-                                                rotationEpoch = openEpoch,
-                                            ),
-                                        )
+                                            if (sustained) {
+                                                effectiveRate = minOf(effectiveRate, SUSTAINED_MAX_RATE_PER_SEC)
+                                            }
+                                            if (lockedAfterBlock) {
+                                                effectiveRate = minOf(effectiveRate, POST_BLOCK_MAX_RATE_PER_SEC)
+                                            }
+                                            val baseIntervalMs = (1000.0 / effectiveRate).toLong().coerceAtLeast(1L)
+                                            val organicJitterMs =
+                                                if (baseIntervalMs > 10L) {
+                                                    jitterMs(0L, maxOf(1L, baseIntervalMs / 5))
+                                                } else {
+                                                    0L
+                                                }
+                                            val intervalMs = (baseIntervalMs + organicJitterMs).coerceAtLeast(1L)
+                                            nextPermitMs = maxOf(now, nextPermitMs) + intervalMs
+                                            activeRequests++
+                                            incrementSessionRequests()
+                                            breatherRequestCounter++
+                                            AcquireDecision.Granted(
+                                                Permit(
+                                                    isCanary = false,
+                                                    needsSessionRotation = false,
+                                                    rotationEpoch = openEpoch,
+                                                ),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -394,7 +505,8 @@ class ImportRateLimitController(
     private suspend fun recordSuccess(permit: Permit) {
         mutex.withLock {
             if (permit.isCanary) {
-                openStrikes = 0
+                // A single clean canary must not erase escalation strikes: if YouTube blocks again,
+                // cooldowns keep growing instead of restarting from the base delay.
                 consecutiveSuccesses = 0
                 halfOpenCanaryInFlight = false
                 updateState(CircuitState.CLOSED)
@@ -407,11 +519,24 @@ class ImportRateLimitController(
                 halfOpenCanaryDone = null
             } else if (state == CircuitState.CLOSED) {
                 consecutiveSuccesses++
+                if (consecutiveSuccesses >= STRIKE_RESET_SUCCESS_THRESHOLD && openStrikes > 0) {
+                    setOpenStrikes(0)
+                    savePersistedCooldown?.invoke(0L, 0)
+                }
                 if (consecutiveSuccesses >= RAMP_SUCCESS_THRESHOLD) {
                     consecutiveSuccesses = 0
-                    updateRate((currentRatePerSec + RATE_RAMP_STEP_PER_SEC).coerceAtMost(MAX_RATE_PER_SEC))
-                    if (targetConcurrency < MAX_CONCURRENCY) {
-                        updateConcurrency(targetConcurrency + 1)
+                    if (!lockedAfterBlock && !largeImportMode) {
+                        val maxAllowedRate = minOf(adaptiveCeilingRatePerSec, MAX_RATE_PER_SEC)
+                        updateRate(
+                            (currentRatePerSec + RATE_RAMP_STEP_PER_SEC)
+                                .coerceAtMost(maxAllowedRate)
+                                .coerceAtLeast(MIN_RATE_PER_SEC),
+                        )
+                        val maxAllowedConcurrency =
+                            if (adaptiveCeilingRatePerSec < 3.0) 2 else MAX_CONCURRENCY
+                        if (targetConcurrency < maxAllowedConcurrency) {
+                            updateConcurrency(targetConcurrency + 1)
+                        }
                     }
                 }
             }
@@ -432,24 +557,40 @@ class ImportRateLimitController(
     private suspend fun recordTransientFailure(
         permit: Permit,
         isThrottleError: Boolean,
+        retryAfterMs: Long? = null,
+        error: Throwable? = null,
     ): Long? =
         mutex.withLock {
             if (isThrottleError) {
                 throttleHitsState.value += 1
+                lockedAfterBlock = true
             }
             val now = nowMs()
             if (permit.isCanary) {
                 halfOpenCanaryInFlight = false
                 openStrikes++
+                setOpenStrikes(openStrikes)
                 openEpoch++
                 if (isThrottleError) {
                     rotatedOpenEpoch = openEpoch
                 }
-                val cooldownMs = cooldownDurationForStrike(openStrikes)
+                val baseCooldown =
+                    if (isThrottleError) {
+                        cooldownDurationForBlockStrike(openStrikes)
+                    } else {
+                        cooldownDurationForStrike(openStrikes)
+                    }
+                val cooldownMs = cooldownWithRetryAfter(baseCooldown, retryAfterMs)
                 updateCooldown(now + cooldownMs)
                 updateState(CircuitState.OPEN)
-                updateRate((currentRatePerSec * 0.5).coerceAtLeast(MIN_RATE_PER_SEC))
-                updateConcurrency(MIN_CONCURRENCY)
+                if (isThrottleError) {
+                    recordThrottleCutLocked()
+                    persistBlockLocked()
+                    logBlockLocked(error, retryAfterMs, cooldownMs)
+                } else {
+                    updateRate((currentRatePerSec * 0.5).coerceAtLeast(MIN_RATE_PER_SEC))
+                    updateConcurrency(MIN_CONCURRENCY)
+                }
                 consecutiveSuccesses = 0
                 halfOpenCanaryDone?.complete(Unit)
                 halfOpenCanaryDone = null
@@ -461,22 +602,139 @@ class ImportRateLimitController(
                 if (isThrottleError) {
                     rotatedOpenEpoch = openEpoch
                 }
+                if (retryAfterMs != null && retryAfterMs > 0L) {
+                    val baseCooldown =
+                        if (isThrottleError) {
+                            cooldownDurationForBlockStrike(openStrikes)
+                        } else {
+                            cooldownDurationForStrike(openStrikes)
+                        }
+                    val candidateUntil = now + cooldownWithRetryAfter(baseCooldown, retryAfterMs)
+                    if (candidateUntil > cooldownUntilMs) {
+                        updateCooldown(candidateUntil)
+                    }
+                }
+                if (isThrottleError) {
+                    persistBlockLocked()
+                    logBlockLocked(error, retryAfterMs, (cooldownUntilMs - now).coerceAtLeast(0L))
+                }
                 return@withLock cooldownUntilMs
             }
 
             openStrikes = maxOf(1, openStrikes + 1)
+            setOpenStrikes(openStrikes)
             openEpoch++
             if (isThrottleError) {
                 rotatedOpenEpoch = openEpoch
             }
-            val cooldownMs = cooldownDurationForStrike(openStrikes)
+            val baseCooldown =
+                if (isThrottleError) {
+                    cooldownDurationForBlockStrike(openStrikes)
+                } else {
+                    cooldownDurationForStrike(openStrikes)
+                }
+            val cooldownMs = cooldownWithRetryAfter(baseCooldown, retryAfterMs)
             updateCooldown(now + cooldownMs)
             updateState(CircuitState.OPEN)
-            updateRate((currentRatePerSec * 0.5).coerceAtLeast(MIN_RATE_PER_SEC))
-            updateConcurrency((targetConcurrency / 2).coerceAtLeast(MIN_CONCURRENCY))
+            if (isThrottleError) {
+                recordThrottleCutLocked()
+                persistBlockLocked()
+                logBlockLocked(error, retryAfterMs, cooldownMs)
+            } else {
+                updateRate((currentRatePerSec * 0.5).coerceAtLeast(MIN_RATE_PER_SEC))
+                updateConcurrency((targetConcurrency / 2).coerceAtLeast(MIN_CONCURRENCY))
+            }
             consecutiveSuccesses = 0
             cooldownUntilMs
         }
+
+    private fun cooldownWithRetryAfter(
+        baseCooldownMs: Long,
+        retryAfterMs: Long?,
+    ): Long =
+        if (retryAfterMs != null && retryAfterMs > 0L) {
+            maxOf(baseCooldownMs, retryAfterMs.coerceIn(BASE_COOLDOWN_MS, MAX_RETRY_AFTER_COOLDOWN_MS))
+        } else {
+            baseCooldownMs
+        }
+
+    private fun recordThrottleCutLocked() {
+        adaptiveCeilingRatePerSec =
+            minOf(adaptiveCeilingRatePerSec, POST_BLOCK_MAX_RATE_PER_SEC)
+        updateRate(
+            minOf(currentRatePerSec * 0.65, POST_BLOCK_MAX_RATE_PER_SEC)
+                .coerceAtLeast(MIN_RATE_PER_SEC),
+        )
+        updateConcurrency(MIN_CONCURRENCY)
+    }
+
+    private fun hydratePersistedCooldownLocked() {
+        val loader = loadPersistedCooldown ?: return
+        val (persistedUntil, persistedStrikes) =
+            runCatching { loader() }.getOrDefault(0L to 0)
+        val now = nowMs()
+        if (persistedUntil > now && persistedUntil > cooldownUntilMs) {
+            updateCooldown(persistedUntil)
+            setOpenStrikes(maxOf(openStrikes, persistedStrikes, 1))
+            rotatedOpenEpoch = openEpoch
+            lockedAfterBlock = true
+            adaptiveCeilingRatePerSec = minOf(adaptiveCeilingRatePerSec, POST_BLOCK_MAX_RATE_PER_SEC)
+            updateRate(minOf(currentRatePerSec, POST_BLOCK_MAX_RATE_PER_SEC).coerceAtLeast(MIN_RATE_PER_SEC))
+            updateConcurrency(MIN_CONCURRENCY)
+            updateState(CircuitState.OPEN)
+        } else if (persistedStrikes > 0 && openStrikes < persistedStrikes) {
+            setOpenStrikes(persistedStrikes)
+            lockedAfterBlock = true
+            adaptiveCeilingRatePerSec = minOf(adaptiveCeilingRatePerSec, POST_BLOCK_MAX_RATE_PER_SEC)
+            updateRate(minOf(currentRatePerSec, POST_BLOCK_MAX_RATE_PER_SEC).coerceAtLeast(MIN_RATE_PER_SEC))
+            updateConcurrency(MIN_CONCURRENCY)
+        }
+    }
+
+    private fun persistBlockLocked() {
+        savePersistedCooldown?.invoke(cooldownUntilMs, openStrikes)
+    }
+
+    private fun logBlockLocked(
+        error: Throwable?,
+        retryAfterMs: Long?,
+        cooldownMs: Long,
+    ) {
+        val logger = debugBlockLogger ?: return
+        val httpError = error as? ImportHttpException
+        val contentLength =
+            httpError
+                ?.message
+                ?.substringAfter("content-length=", "")
+                ?.takeWhile(Char::isDigit)
+                ?.takeIf(String::isNotEmpty)
+                ?: "unknown"
+        val status = httpError?.statusCode?.toString() ?: "unknown"
+        logger(
+            "Import block: status=$status (HTTP $status) " +
+                "contentType=${httpError?.contentType ?: "unknown"} contentLength=$contentLength " +
+                "retryAfterMs=${retryAfterMs ?: -1L} sessionRequests=$sessionRequestCount " +
+                "rate=${formatTwoDecimals(currentRatePerSec)} strikes=$openStrikes " +
+                "cooldownSec=${cooldownMs / 1000L} until=$cooldownUntilMs",
+        )
+    }
+
+    private fun formatTwoDecimals(value: Double): String {
+        val scaled = (value * 100.0).roundToInt()
+        val whole = scaled / 100
+        val fraction = (scaled % 100).let { if (it < 0) -it else it }
+        return "$whole.${fraction.toString().padStart(2, '0')}"
+    }
+
+    private fun incrementSessionRequests() {
+        sessionRequestCount++
+        sessionRequestCountState.value = sessionRequestCount
+    }
+
+    private fun setOpenStrikes(value: Int) {
+        openStrikes = value
+        openStrikesState.value = value
+    }
 
     private suspend fun releasePermit(
         permit: Permit,
@@ -532,23 +790,51 @@ class ImportRateLimitController(
     }
 
     companion object {
-        val shared: ImportRateLimitController = ImportRateLimitController()
+        val shared: ImportRateLimitController =
+            ImportRateLimitController(
+                loadPersistedCooldown = {
+                    runCatching {
+                        Settings.shared.importRateLimitCooldownUntil to Settings.shared.importRateLimitStrikes
+                    }.getOrDefault(0L to 0)
+                },
+                savePersistedCooldown = { untilMs, strikes ->
+                    runCatching {
+                        Settings.shared.importRateLimitCooldownUntil = untilMs
+                        Settings.shared.importRateLimitStrikes = strikes
+                    }
+                },
+            )
 
         const val INITIAL_RATE_PER_SEC = 1.5
-        const val MIN_RATE_PER_SEC = 0.35
-        const val MAX_RATE_PER_SEC = 2.0
+        const val MIN_RATE_PER_SEC = 0.4
+        const val MAX_RATE_PER_SEC = 1.8
+        const val LARGE_IMPORT_TRACK_THRESHOLD = 40
+        const val LARGE_IMPORT_RATE_PER_SEC = 1.0
+        const val LARGE_IMPORT_CONCURRENCY = 1
+        const val SUSTAINED_MAX_RATE_PER_SEC = 1.0
+        const val SUSTAINED_REQUEST_THRESHOLD = 40
+        const val SUSTAINED_MAX_CONCURRENCY = 1
+        const val POST_BLOCK_MAX_RATE_PER_SEC = 0.65
+        const val HALF_OPEN_RECOVERY_RATE_PER_SEC = 0.65
         const val RATE_RAMP_STEP_PER_SEC = 0.25
-        const val RAMP_SUCCESS_THRESHOLD = 35
-        const val HALF_OPEN_RECOVERY_RATE_PER_SEC = 0.5
+        const val RAMP_SUCCESS_THRESHOLD = 30
+        const val STRIKE_RESET_SUCCESS_THRESHOLD = 15
         const val BACKGROUND_MAX_RATE_PER_SEC = 1.0
 
-        const val INITIAL_CONCURRENCY = 2
+        const val INITIAL_CONCURRENCY = 1
         const val MIN_CONCURRENCY = 1
         const val MAX_CONCURRENCY = 2
         const val BACKGROUND_MAX_CONCURRENCY = 1
 
-        const val BASE_COOLDOWN_MS = 15_000L
+        const val BREATHER_EVERY_REQUESTS = 40
+        const val BREATHER_DURATION_MS = 10_000L
+        const val BREATHER_JITTER_MAX_MS = 3_000L
+
+        const val BASE_COOLDOWN_MS = 30_000L
         const val MAX_COOLDOWN_MS = 300_000L
+        const val BLOCK_BASE_COOLDOWN_MS = 300_000L
+        const val MAX_BLOCK_COOLDOWN_MS = 1_200_000L
+        const val MAX_RETRY_AFTER_COOLDOWN_MS = 1_200_000L
         const val OPEN_JITTER_MIN_MS = 100L
         const val OPEN_JITTER_MAX_EXCLUSIVE_MS = 601L
         const val NETWORK_WAIT_REPORT_MS = 5_000L
@@ -558,6 +844,9 @@ class ImportRateLimitController(
         private const val MAX_CAUSE_DEPTH = 8
         private val HTTP_TRANSIENT_STATUS_REGEX = Regex("""\b(?:302|303|307|308|403|408|429|500|502|503|504)\b""")
         private val HTTP_RATE_LIMIT_STATUS_REGEX = Regex("""\b(?:302|303|307|308|403|429)\b""")
+        private val RETRY_AFTER_TEXT_REGEX = Regex("""retry-after\s*[=:]\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+        private val RATE_LIMIT_STATUS_CODES = setOf(302, 303, 307, 308, 403, 429)
+        private val TRANSIENT_STATUS_CODES = setOf(408, 500, 502, 503, 504)
         private val TRANSIENT_ERROR_MARKERS =
             listOf(
                 "rate limit",
@@ -581,6 +870,8 @@ class ImportRateLimitController(
                 "unusual traffic",
                 "forbidden",
                 "redirect",
+                "content-length mismatch",
+                "truncated",
             )
         private val RATE_LIMIT_BLOCK_MARKERS =
             listOf(
@@ -593,6 +884,7 @@ class ImportRateLimitController(
                 "resource_exhausted",
                 "forbidden",
                 "html",
+                "content-length mismatch",
             )
 
         internal fun cooldownDurationForStrike(strikes: Int): Long {
@@ -600,11 +892,57 @@ class ImportRateLimitController(
             return (BASE_COOLDOWN_MS shl step).coerceAtMost(MAX_COOLDOWN_MS)
         }
 
+        internal fun cooldownDurationForBlockStrike(strikes: Int): Long =
+            (strikes.coerceIn(1, 4) * BLOCK_BASE_COOLDOWN_MS).coerceAtMost(MAX_BLOCK_COOLDOWN_MS)
+
+        fun extractRetryAfterMs(error: Throwable): Long? {
+            var current: Throwable? = error
+            var depth = 0
+            var parsedFromText: Long? = null
+            while (current != null && depth <= MAX_CAUSE_DEPTH) {
+                if (current is ImportHttpException) {
+                    current.retryAfterMs?.takeIf { it > 0L }?.let { return it }
+                    parseRetryAfterHeaderValue(current.retryAfterHeader)?.let { return it }
+                }
+                val text = "${current::class.simpleName.orEmpty()} ${current.message.orEmpty()}"
+                if (parsedFromText == null) {
+                    parsedFromText = parseRetryAfterFromText(text)
+                }
+                val next = current.cause
+                if (next === current) break
+                current = next
+                depth++
+            }
+            return parsedFromText
+        }
+
+        private fun parseRetryAfterHeaderValue(value: String?): Long? {
+            val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            if (text.all(Char::isDigit)) {
+                return text.toLongOrNull()?.coerceAtMost(Long.MAX_VALUE / 1_000L)?.times(1_000L)
+            }
+            return parseRetryAfterFromText(text)
+        }
+
+        private fun parseRetryAfterFromText(text: String): Long? {
+            val match = RETRY_AFTER_TEXT_REGEX.find(text) ?: return null
+            val seconds = match.groupValues.getOrNull(1)?.toDoubleOrNull() ?: return null
+            if (seconds <= 0.0) return null
+            return (seconds * 1_000.0).toLong().coerceAtLeast(1L)
+        }
+
         fun isTransientOrThrottleError(error: Throwable): Boolean {
             if (error is CancellationException) return false
             var current: Throwable? = error
             var depth = 0
             while (current != null && depth <= MAX_CAUSE_DEPTH) {
+                if (current is ImportHttpException) {
+                    if (current.isBlockResponse) return true
+                    val status = current.statusCode
+                    if (status != null && (status in RATE_LIMIT_STATUS_CODES || status in TRANSIENT_STATUS_CODES)) {
+                        return true
+                    }
+                }
                 val text = "${current::class.simpleName.orEmpty()} ${current.message.orEmpty()}".lowercase()
                 if (HTTP_TRANSIENT_STATUS_REGEX.containsMatchIn(text)) {
                     return true
@@ -625,6 +963,11 @@ class ImportRateLimitController(
             var current: Throwable? = error
             var depth = 0
             while (current != null && depth <= MAX_CAUSE_DEPTH) {
+                if (current is ImportHttpException) {
+                    if (current.isBlockResponse) return true
+                    val status = current.statusCode
+                    if (status != null && status in RATE_LIMIT_STATUS_CODES) return true
+                }
                 val text = "${current::class.simpleName.orEmpty()} ${current.message.orEmpty()}".lowercase()
                 if (HTTP_RATE_LIMIT_STATUS_REGEX.containsMatchIn(text)) {
                     return true

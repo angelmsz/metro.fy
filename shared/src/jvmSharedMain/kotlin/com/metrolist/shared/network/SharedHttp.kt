@@ -1,5 +1,7 @@
 package com.metrolist.shared.network
 
+import com.metrolist.shared.playlistimport.ImportGuardedHttpEngine
+import com.metrolist.shared.playlistimport.ImportHttpGuard
 import com.metrolist.shared.youtube.playback.ExtractionHttpCooldown
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
@@ -74,12 +76,13 @@ internal expect fun systemProxyAuthenticator(): Authenticator
 
 /** Share the Ktor engine; closing a client-owned engine would shut down the shared OkHttp dispatcher. */
 val sharedHttpEngine: HttpClientEngine by lazy {
-    OkHttp.create { preconfigured = apiOkHttpClient() }
+    ImportGuardedHttpEngine(OkHttp.create { preconfigured = apiOkHttpClient() })
 }
 
 actual fun createHttpClient(): HttpClient =
     HttpClient(sharedHttpEngine) {
         install(HttpFailureLog) { transportHandledByEngine = true }
+        install(ImportHttpGuard)
         install(ExtractionHttpCooldown)
         install(ContentNegotiation) {
             json(

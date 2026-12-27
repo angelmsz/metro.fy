@@ -103,10 +103,10 @@ import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.metrofy.LocalSpotifyCreateVisible
-import com.metrolist.shared.ui.metrofy.LocalSpotifyOpenPlaylist
-import com.metrolist.shared.ui.metrofy.SpotifyColors
-import com.metrolist.shared.ui.metrofy.SpotifyCreateDestinationOverlay
+import com.metrolist.shared.ui.metrofy.LocalMetrofyCreateVisible
+import com.metrolist.shared.ui.metrofy.LocalMetrofyOpenPlaylist
+import com.metrolist.shared.ui.metrofy.MetrofyColors
+import com.metrolist.shared.ui.metrofy.MetrofyCreateDestinationOverlay
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableItem
@@ -368,44 +368,44 @@ fun <T> AdaptiveNavigationScaffold(
                 navigationSuiteType == NavigationSuiteType.WideNavigationRailExpanded ||
                     navigationSuiteType == NavigationSuiteType.WideNavigationRailCollapsed
             )
-    val spotifyUi = Settings.shared.spotifyUiEnabled
-    val spotifyOpenPlaylist = LocalSpotifyOpenPlaylist.current
-    val spotifyNavigationBar =
-        spotifyUi && navigationSuiteType.isNavigationBar && !desktopRail && spotifyOpenPlaylist != null
-    var showSpotifyCreate by remember { mutableStateOf(false) }
-    val canShowSpotifyCreate = spotifyNavigationBar && spotifyCreateDestination
-    val spotifyCreateActive = showSpotifyCreate && canShowSpotifyCreate
-    val spotifyCreateVisible = LocalSpotifyCreateVisible.current
-    DisposableEffect(spotifyCreateActive) {
-        spotifyCreateVisible.value = spotifyCreateActive
+    val metrofyUi = Settings.shared.spotifyUiEnabled
+    val metrofyOpenPlaylist = LocalMetrofyOpenPlaylist.current
+    val metrofyNavigationBar =
+        metrofyUi && navigationSuiteType.isNavigationBar && !desktopRail && metrofyOpenPlaylist != null
+    var showMetrofyCreate by remember { mutableStateOf(false) }
+    val canShowMetrofyCreate = metrofyNavigationBar && spotifyCreateDestination
+    val metrofyCreateActive = showMetrofyCreate && canShowMetrofyCreate
+    val metrofyCreateVisible = LocalMetrofyCreateVisible.current
+    DisposableEffect(metrofyCreateActive) {
+        metrofyCreateVisible.value = metrofyCreateActive
         onDispose {
-            if (spotifyCreateActive) spotifyCreateVisible.value = false
+            if (metrofyCreateActive) metrofyCreateVisible.value = false
         }
     }
-    val spotifyCreateLabel = if (canShowSpotifyCreate) stringResource(Res.string.playlist_create_action) else ""
+    val metrofyCreateLabel = if (canShowMetrofyCreate) stringResource(Res.string.playlist_create_action) else ""
     val createHaptics = rememberMetrolistHaptics()
-    val onCreateSpotify: (() -> Unit)? =
-        if (canShowSpotifyCreate) {
+    val onCreateMetrofy: (() -> Unit)? =
+        if (canShowMetrofyCreate) {
             {
                 createHaptics.perform(HapticEvent.PRESS)
-                showSpotifyCreate = true
+                showMetrofyCreate = true
             }
         } else {
             null
         }
-    LaunchedEffect(navigationVisible, canShowSpotifyCreate) {
-        if (!navigationVisible || !canShowSpotifyCreate) showSpotifyCreate = false
+    LaunchedEffect(navigationVisible, canShowMetrofyCreate) {
+        if (!navigationVisible || !canShowMetrofyCreate) showMetrofyCreate = false
     }
-    val floatingBar = floatingNavigation && navigationSuiteType.isNavigationBar && !spotifyNavigationBar
+    val floatingBar = floatingNavigation && navigationSuiteType.isNavigationBar && !metrofyNavigationBar
     val slimBar = !floatingBar && navigationSuiteType.isShortNavigationBar
-    val showBottomBar = spotifyNavigationBar || slimBar
-    val customNavigation = desktopRail || floatingBar || slimBar || spotifyNavigationBar
+    val showBottomBar = metrofyNavigationBar || slimBar
+    val customNavigation = desktopRail || floatingBar || slimBar || metrofyNavigationBar
     val density = LocalDensity.current
 
     // Keep the screen under one lookahead parent when navigation preferences or window size change.
     NavigationSuiteScaffold(
         navigationItems = navigationItems,
-        modifier = modifier.zIndex(if (showSpotifyCreate) 2f else 0f),
+        modifier = modifier.zIndex(if (showMetrofyCreate) 2f else 0f),
         navigationSuiteType = if (customNavigation) NavigationSuiteType.None else navigationSuiteType,
         navigationSuiteColors = navigationSuiteColors,
         state = state,
@@ -466,19 +466,19 @@ fun <T> AdaptiveNavigationScaffold(
                             containerColor = containerColor,
                             itemModifier = itemModifier,
                             navigationSuiteType = navigationSuiteType,
-                            createLabel = spotifyCreateLabel.takeIf { canShowSpotifyCreate },
-                            onCreateClick = onCreateSpotify,
+                            createLabel = metrofyCreateLabel.takeIf { canShowMetrofyCreate },
+                            onCreateClick = onCreateMetrofy,
                         )
                     }
                 }
             }
-            if (showSpotifyCreate && canShowSpotifyCreate) {
-                SpotifyCreateDestinationOverlay(
+            if (showMetrofyCreate && canShowMetrofyCreate) {
+                MetrofyCreateDestinationOverlay(
                     navItemCount = visibleItems.size,
-                    onDismiss = { showSpotifyCreate = false },
+                    onDismiss = { showMetrofyCreate = false },
                     onPlaylistCreated = { playlistId ->
-                        showSpotifyCreate = false
-                        spotifyOpenPlaylist?.invoke(playlistId)
+                        showMetrofyCreate = false
+                        metrofyOpenPlaylist?.invoke(playlistId)
                     },
                 )
             }
@@ -707,7 +707,7 @@ private fun <T> SlimNavigationBarContent(
     onCreateClick: (() -> Unit)?,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyBottomNavigationBar(
+        MetrofyBottomNavigationBar(
             items = items,
             selectedKey = selectedKey,
             onSelect = onSelect,
@@ -757,7 +757,7 @@ private fun <T> SlimNavigationBarContent(
 }
 
 @Composable
-private fun <T> SpotifyBottomNavigationBar(
+private fun <T> MetrofyBottomNavigationBar(
     items: List<AdaptiveNavigationItem<T>>,
     selectedKey: T?,
     onSelect: (T) -> Unit,
@@ -771,7 +771,7 @@ private fun <T> SpotifyBottomNavigationBar(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(SpotifyColors.BottomBarTop, SpotifyColors.BottomBarBottom),
+                        listOf(MetrofyColors.BottomBarTop, MetrofyColors.BottomBarBottom),
                     ),
                 ),
     ) {
@@ -785,7 +785,7 @@ private fun <T> SpotifyBottomNavigationBar(
         ) {
             items.forEach { item ->
                 val selected = item.key == selectedKey
-                val contentColor = if (selected) SpotifyColors.TextPrimary else SpotifyColors.TextSecondary
+                val contentColor = if (selected) MetrofyColors.TextPrimary else MetrofyColors.TextSecondary
                 Column(
                     modifier =
                         Modifier
@@ -838,13 +838,13 @@ private fun <T> SpotifyBottomNavigationBar(
                     Icon(
                         imageVector = MetrofyIcons.CreatePlus,
                         contentDescription = createLabel,
-                        tint = SpotifyColors.TextSecondary,
+                        tint = MetrofyColors.TextSecondary,
                         modifier = Modifier.size(24.dp),
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = createLabel.orEmpty(),
-                        color = SpotifyColors.TextSecondary,
+                        color = MetrofyColors.TextSecondary,
                         fontSize = 10.5.sp,
                         lineHeight = 11.sp,
                         fontWeight = FontWeight.Normal,

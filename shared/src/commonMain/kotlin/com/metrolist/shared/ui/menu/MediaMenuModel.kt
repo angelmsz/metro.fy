@@ -28,7 +28,11 @@ import com.metrolist.shared.generated.resources.cancel
 import com.metrolist.shared.generated.resources.delete_downloaded_episodes
 import com.metrolist.shared.generated.resources.delete_playlist
 import com.metrolist.shared.generated.resources.details
+import com.metrolist.shared.generated.resources.download_cancel_action
 import com.metrolist.shared.generated.resources.download_desc
+import com.metrolist.shared.generated.resources.download_resume_action
+import com.metrolist.shared.generated.resources.download_retry_action
+import com.metrolist.shared.generated.resources.downloading
 import com.metrolist.shared.generated.resources.downloading_percent
 import com.metrolist.shared.generated.resources.edit
 import com.metrolist.shared.generated.resources.edit_artist
@@ -80,6 +84,7 @@ import com.metrolist.shared.model.previewAspectRatio
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.settings.ArtistNameAliases
 import com.metrolist.shared.settings.HiddenHomeItems
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.displayName
 import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.settings.displayTitle
@@ -91,6 +96,7 @@ import com.metrolist.shared.ui.components.Material3MenuItemData
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.components.isInLibraryAsState
+import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
 import com.metrolist.shared.utils.monthlyAudienceText
@@ -100,6 +106,8 @@ import org.jetbrains.compose.resources.stringResource
 enum class MediaDownloadState {
     NOT_DOWNLOADED,
     DOWNLOADING,
+    PAUSED,
+    FAILED,
     DOWNLOADED,
 }
 
@@ -893,43 +901,118 @@ internal fun downloadAction(
 ): PlayerMenuAction? {
     val downloadActionLabel = stringResource(Res.string.action_download)
     val downloadDescLabel = stringResource(Res.string.download_desc)
+    val downloadingLabel = stringResource(Res.string.downloading)
     val downloadingPercentLabel =
         stringResource(
             Res.string.downloading_percent,
             progress.coerceIn(0, 100),
             stringResource(Res.string.percent_symbol),
         )
+    val cancelDownloadLabel = stringResource(Res.string.download_cancel_action)
+    val resumeDownloadLabel = stringResource(Res.string.download_resume_action)
+    val retryDownloadLabel = stringResource(Res.string.download_retry_action)
     val removeLabel = removeDownloadLabel ?: stringResource(Res.string.remove_download)
     val deleteEpisodesLabel = stringResource(Res.string.delete_downloaded_episodes)
 
     return onDownload?.let {
-        when (state) {
-            MediaDownloadState.NOT_DOWNLOADED -> {
-                action(
-                    MetrolistIcons.Outlined.Download,
-                    downloadActionLabel,
-                    onDismiss,
-                    it,
-                    downloadDescLabel,
-                )
-            }
+        if (Settings.shared.spotifyUiEnabled) {
+            when (state) {
+                MediaDownloadState.NOT_DOWNLOADED -> {
+                    action(
+                        MetrofyIcons.DownloadCircleOutline,
+                        downloadActionLabel,
+                        onDismiss,
+                        it,
+                        downloadDescLabel,
+                    )
+                }
 
-            MediaDownloadState.DOWNLOADING -> {
-                PlayerMenuAction(
-                    MetrolistIcons.Outlined.Download,
-                    downloadingPercentLabel,
-                    enabled = false,
-                ) {}
-            }
+                MediaDownloadState.DOWNLOADING -> {
+                    action(
+                        MetrofyIcons.DownloadCircleOutline,
+                        if (progress in 1..99) downloadingPercentLabel else downloadingLabel,
+                        onDismiss,
+                        it,
+                        description = cancelDownloadLabel,
+                    ).copy(isLoading = true)
+                }
 
-            MediaDownloadState.DOWNLOADED -> {
-                action(
-                    MetrolistIcons.Outlined.OfflinePin,
-                    removeLabel,
-                    onDismiss,
-                    it,
-                    if (isPodcast) deleteEpisodesLabel else null,
-                )
+                MediaDownloadState.PAUSED -> {
+                    action(
+                        MetrofyIcons.DownloadCircleOutline,
+                        resumeDownloadLabel,
+                        onDismiss,
+                        it,
+                    )
+                }
+
+                MediaDownloadState.FAILED -> {
+                    action(
+                        MetrofyIcons.DownloadCircleOutline,
+                        retryDownloadLabel,
+                        onDismiss,
+                        it,
+                    )
+                }
+
+                MediaDownloadState.DOWNLOADED -> {
+                    action(
+                        MetrofyIcons.DownloadedCircleFilled,
+                        removeLabel,
+                        onDismiss,
+                        it,
+                        if (isPodcast) deleteEpisodesLabel else null,
+                        selected = true,
+                    )
+                }
+            }
+        } else {
+            when (state) {
+                MediaDownloadState.NOT_DOWNLOADED -> {
+                    action(
+                        MetrolistIcons.Outlined.Download,
+                        downloadActionLabel,
+                        onDismiss,
+                        it,
+                        downloadDescLabel,
+                    )
+                }
+
+                MediaDownloadState.DOWNLOADING -> {
+                    PlayerMenuAction(
+                        MetrolistIcons.Outlined.Download,
+                        downloadingPercentLabel,
+                        enabled = false,
+                    ) {}
+                }
+
+                MediaDownloadState.PAUSED -> {
+                    action(
+                        MetrolistIcons.Outlined.Download,
+                        resumeDownloadLabel,
+                        onDismiss,
+                        it,
+                    )
+                }
+
+                MediaDownloadState.FAILED -> {
+                    action(
+                        MetrolistIcons.Outlined.Download,
+                        retryDownloadLabel,
+                        onDismiss,
+                        it,
+                    )
+                }
+
+                MediaDownloadState.DOWNLOADED -> {
+                    action(
+                        MetrolistIcons.Outlined.OfflinePin,
+                        removeLabel,
+                        onDismiss,
+                        it,
+                        if (isPodcast) deleteEpisodesLabel else null,
+                    )
+                }
             }
         }
     }

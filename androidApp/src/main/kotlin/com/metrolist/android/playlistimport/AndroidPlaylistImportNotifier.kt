@@ -14,6 +14,7 @@ import com.metrolist.android.R
 import com.metrolist.shared.playlistimport.ImportProgressState
 import com.metrolist.shared.playlistimport.PendingImportPauseReason
 import com.metrolist.shared.playlistimport.PlaylistImportManager
+import com.metrolist.shared.playlistimport.formatImportCountdown
 
 object AndroidPlaylistImportNotifier {
     const val CHANNEL_ID = "playlist_import_progress"
@@ -106,7 +107,34 @@ object AndroidPlaylistImportNotifier {
             }
 
             is ImportProgressState.ResolvingTracks -> {
-                context.getString(R.string.import_status_matching_tracks_short, state.resolved, state.total)
+                val etaSeconds = state.estimatedRemainingSeconds
+                val eta =
+                    if (etaSeconds != null && etaSeconds > 0) {
+                        if (etaSeconds >= 60) {
+                            context.getString(R.string.import_eta_minutes, ((etaSeconds + 30) / 60).coerceAtLeast(1))
+                        } else {
+                            context.getString(R.string.import_eta_seconds, etaSeconds)
+                        }
+                    } else {
+                        null
+                    }
+                when {
+                    state.savedCount > 0 && eta != null -> {
+                        context.getString(R.string.import_status_saved_progress_eta, state.savedCount, state.total, eta)
+                    }
+
+                    state.savedCount > 0 -> {
+                        context.getString(R.string.import_status_saved_progress, state.savedCount, state.total)
+                    }
+
+                    eta != null -> {
+                        context.getString(R.string.import_status_matching_tracks_eta, state.resolved, state.total, eta)
+                    }
+
+                    else -> {
+                        context.getString(R.string.import_status_matching_tracks_short, state.resolved, state.total)
+                    }
+                }
             }
 
             is ImportProgressState.CoolingDown -> {
@@ -114,7 +142,12 @@ object AndroidPlaylistImportNotifier {
                     (((state.resumeAtEpochMs - System.currentTimeMillis()).coerceAtLeast(0L) + 999L) / 1_000L)
                         .toInt()
                         .coerceAtLeast(1)
-                context.getString(R.string.import_status_cooling_down, remainingSeconds)
+                val countdown = formatImportCountdown(remainingSeconds)
+                if (state.savedCount > 0) {
+                    context.getString(R.string.import_status_cooling_down_saved, state.savedCount, countdown)
+                } else {
+                    context.getString(R.string.import_status_cooling_down_countdown, countdown)
+                }
             }
 
             is ImportProgressState.SavingToLibrary -> {
@@ -226,6 +259,7 @@ object AndroidPlaylistImportNotifier {
                 .setSmallIcon(R.drawable.ic_notification_metrofy)
                 .setContentTitle(context.getString(R.string.import_notification_in_progress, playlistTitle))
                 .setContentText(statusText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(statusText))
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -344,6 +378,28 @@ object AndroidPlaylistImportNotifier {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
 
+        context.getSystemService(NotificationManager::class.java)?.notify(RESULT_NOTIFICATION_ID, builder.build())
+    }
+
+    fun showResumeFailed(
+        context: Context,
+        playlistTitle: String?,
+        message: String,
+    ) {
+        ensureChannel(context)
+        context.getSystemService(NotificationManager::class.java)?.cancel(PROGRESS_NOTIFICATION_ID)
+        val builder =
+            NotificationCompat
+                .Builder(context, RESULT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_metrofy)
+                .setContentTitle(
+                    playlistTitle?.takeIf(String::isNotBlank)
+                        ?: context.getString(R.string.import_status_failed),
+                ).setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setContentIntent(resultPendingIntent(context, message))
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
         context.getSystemService(NotificationManager::class.java)?.notify(RESULT_NOTIFICATION_ID, builder.build())
     }
 

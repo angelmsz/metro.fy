@@ -969,7 +969,7 @@ fun PlayerScreen(
     showTopCollapseButton: Boolean = Settings.shared.showPlayerCollapseButton,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyPlayerScreen(
+        MetrofyPlayerScreen(
             viewModel = viewModel,
             bottomSheetState = bottomSheetState,
             onClose = onClose,

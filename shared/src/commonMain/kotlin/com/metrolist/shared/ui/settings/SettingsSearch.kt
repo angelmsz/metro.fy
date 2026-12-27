@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -78,6 +79,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.desktopArrowScroll
 import com.metrolist.shared.utils.containsNormalized
@@ -112,14 +114,16 @@ internal fun SettingsSearchField(
     var tvKeyboardRequested by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
+    val searchShape = if (spotifyUiEnabled) RoundedCornerShape(8.dp) else CircleShape
     Surface(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .focusOutline(CircleShape, focused = isFocused),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                .height(if (spotifyUiEnabled) 46.dp else 56.dp)
+                .focusOutline(searchShape, focused = isFocused),
+        shape = searchShape,
+        color = if (spotifyUiEnabled) MetrofyColors.Elevated else MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),

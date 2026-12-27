@@ -12,7 +12,7 @@ import com.metrolist.shared.model.SongItem
  *
  * UI layers map each value to localized labels/resources; no user-facing text is embedded here.
  */
-enum class SpotifyDaylistMood {
+enum class MetrofyDaylistMood {
     CHILL_AMBIENT,
     INTROSPECTIVE,
     UPBEAT_ENERGY,
@@ -29,11 +29,11 @@ enum class SpotifyDaylistMood {
  * [primaryMood] and [secondaryMood] are typed signals so callers can resolve labels from resources.
  * [matchedPlaylistHint] is a sanitized, truncated playlist name that strongly matched the period, if any.
  */
-data class SpotifyDaylistContext(
-    val period: SpotifyDaylistPeriod,
+data class MetrofyDaylistContext(
+    val period: MetrofyDaylistPeriod,
     val isWeekend: Boolean,
-    val primaryMood: SpotifyDaylistMood,
-    val secondaryMood: SpotifyDaylistMood? = null,
+    val primaryMood: MetrofyDaylistMood,
+    val secondaryMood: MetrofyDaylistMood? = null,
     val matchedPlaylistHint: String? = null,
 )
 
@@ -53,54 +53,54 @@ private data class TimeOfDayCues(
     val hasAny: Boolean
         get() = morning || afternoon || evening || lateNight
 
-    fun matches(period: SpotifyDaylistPeriod): Boolean =
+    fun matches(period: MetrofyDaylistPeriod): Boolean =
         when (period) {
-            SpotifyDaylistPeriod.MORNING -> morning
-            SpotifyDaylistPeriod.AFTERNOON -> afternoon
-            SpotifyDaylistPeriod.EVENING -> evening
-            SpotifyDaylistPeriod.LATE_NIGHT -> lateNight
+            MetrofyDaylistPeriod.MORNING -> morning
+            MetrofyDaylistPeriod.AFTERNOON -> afternoon
+            MetrofyDaylistPeriod.EVENING -> evening
+            MetrofyDaylistPeriod.LATE_NIGHT -> lateNight
         }
 
-    fun moodBonus(mood: SpotifyDaylistMood): Double {
+    fun moodBonus(mood: MetrofyDaylistMood): Double {
         var bonus = 0.0
         if (morning) {
             bonus +=
                 when (mood) {
-                    SpotifyDaylistMood.CHILL_AMBIENT -> 0.5
-                    SpotifyDaylistMood.UPBEAT_ENERGY -> 1.0
-                    SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.4
+                    MetrofyDaylistMood.CHILL_AMBIENT -> 0.5
+                    MetrofyDaylistMood.UPBEAT_ENERGY -> 1.0
+                    MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.4
                     else -> 0.0
                 }
         }
         if (afternoon) {
             bonus +=
                 when (mood) {
-                    SpotifyDaylistMood.UPBEAT_ENERGY -> 1.2
-                    SpotifyDaylistMood.URBAN_GROOVE -> 0.6
-                    SpotifyDaylistMood.INDIE_ALTERNATIVE -> 0.6
-                    SpotifyDaylistMood.ELECTRONIC_PULSE -> 0.3
+                    MetrofyDaylistMood.UPBEAT_ENERGY -> 1.2
+                    MetrofyDaylistMood.URBAN_GROOVE -> 0.6
+                    MetrofyDaylistMood.INDIE_ALTERNATIVE -> 0.6
+                    MetrofyDaylistMood.ELECTRONIC_PULSE -> 0.3
                     else -> 0.0
                 }
         }
         if (evening) {
             bonus +=
                 when (mood) {
-                    SpotifyDaylistMood.UPBEAT_ENERGY -> 0.9
-                    SpotifyDaylistMood.URBAN_GROOVE -> 1.0
-                    SpotifyDaylistMood.INDIE_ALTERNATIVE -> 1.0
-                    SpotifyDaylistMood.ELECTRONIC_PULSE -> 0.6
-                    SpotifyDaylistMood.INTROSPECTIVE -> 0.4
-                    SpotifyDaylistMood.CHILL_AMBIENT -> 0.2
+                    MetrofyDaylistMood.UPBEAT_ENERGY -> 0.9
+                    MetrofyDaylistMood.URBAN_GROOVE -> 1.0
+                    MetrofyDaylistMood.INDIE_ALTERNATIVE -> 1.0
+                    MetrofyDaylistMood.ELECTRONIC_PULSE -> 0.6
+                    MetrofyDaylistMood.INTROSPECTIVE -> 0.4
+                    MetrofyDaylistMood.CHILL_AMBIENT -> 0.2
                     else -> 0.0
                 }
         }
         if (lateNight) {
             bonus +=
                 when (mood) {
-                    SpotifyDaylistMood.CHILL_AMBIENT -> 2.4
-                    SpotifyDaylistMood.INTROSPECTIVE -> 1.2
-                    SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.5
-                    SpotifyDaylistMood.ELECTRONIC_PULSE -> 0.4
+                    MetrofyDaylistMood.CHILL_AMBIENT -> 2.4
+                    MetrofyDaylistMood.INTROSPECTIVE -> 1.2
+                    MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.5
+                    MetrofyDaylistMood.ELECTRONIC_PULSE -> 0.4
                     else -> 0.0
                 }
         }
@@ -110,7 +110,7 @@ private data class TimeOfDayCues(
 
 private data class PlaylistSignal(
     val sanitizedName: String?,
-    val moodScores: Map<SpotifyDaylistMood, Double>,
+    val moodScores: Map<MetrofyDaylistMood, Double>,
     val cues: TimeOfDayCues,
 )
 
@@ -310,10 +310,10 @@ private fun timeOfDayCues(normalizedText: String): TimeOfDayCues {
         val compactClock = parseCompactClockToken(token)
         if (compactClock != null) {
             when (classifyClockHour(compactClock.first, compactClock.second)) {
-                SpotifyDaylistPeriod.MORNING -> morning = true
-                SpotifyDaylistPeriod.AFTERNOON -> afternoon = true
-                SpotifyDaylistPeriod.EVENING -> evening = true
-                SpotifyDaylistPeriod.LATE_NIGHT -> lateNight = true
+                MetrofyDaylistPeriod.MORNING -> morning = true
+                MetrofyDaylistPeriod.AFTERNOON -> afternoon = true
+                MetrofyDaylistPeriod.EVENING -> evening = true
+                MetrofyDaylistPeriod.LATE_NIGHT -> lateNight = true
                 null -> Unit
             }
             return@forEachIndexed
@@ -322,10 +322,10 @@ private fun timeOfDayCues(normalizedText: String): TimeOfDayCues {
         val letterClock = parseLetterClockToken(token)
         if (letterClock != null && tokens.getOrNull(index + 1) == "m") {
             when (classifyClockHour(letterClock.first, letterClock.second)) {
-                SpotifyDaylistPeriod.MORNING -> morning = true
-                SpotifyDaylistPeriod.AFTERNOON -> afternoon = true
-                SpotifyDaylistPeriod.EVENING -> evening = true
-                SpotifyDaylistPeriod.LATE_NIGHT -> lateNight = true
+                MetrofyDaylistPeriod.MORNING -> morning = true
+                MetrofyDaylistPeriod.AFTERNOON -> afternoon = true
+                MetrofyDaylistPeriod.EVENING -> evening = true
+                MetrofyDaylistPeriod.LATE_NIGHT -> lateNight = true
                 null -> Unit
             }
             return@forEachIndexed
@@ -336,10 +336,10 @@ private fun timeOfDayCues(normalizedText: String): TimeOfDayCues {
             if (hour !in 0..23) return@forEachIndexed
             val isPm = findMeridiem(tokens, index + 1) ?: return@forEachIndexed
             when (classifyClockHour(hour, isPm)) {
-                SpotifyDaylistPeriod.MORNING -> morning = true
-                SpotifyDaylistPeriod.AFTERNOON -> afternoon = true
-                SpotifyDaylistPeriod.EVENING -> evening = true
-                SpotifyDaylistPeriod.LATE_NIGHT -> lateNight = true
+                MetrofyDaylistPeriod.MORNING -> morning = true
+                MetrofyDaylistPeriod.AFTERNOON -> afternoon = true
+                MetrofyDaylistPeriod.EVENING -> evening = true
+                MetrofyDaylistPeriod.LATE_NIGHT -> lateNight = true
                 null -> Unit
             }
         }
@@ -397,17 +397,17 @@ private fun findMeridiem(
 private fun classifyClockHour(
     hour: Int,
     isPm: Boolean,
-): SpotifyDaylistPeriod? =
+): MetrofyDaylistPeriod? =
     if (!isPm) {
         when (hour) {
-            0, 1, 2, 3, 4, 12 -> SpotifyDaylistPeriod.LATE_NIGHT
-            in 5..11 -> SpotifyDaylistPeriod.MORNING
+            0, 1, 2, 3, 4, 12 -> MetrofyDaylistPeriod.LATE_NIGHT
+            in 5..11 -> MetrofyDaylistPeriod.MORNING
             else -> null
         }
     } else {
         when (hour) {
-            in 1..5, 12, in 13..17 -> SpotifyDaylistPeriod.AFTERNOON
-            in 6..11, in 18..23 -> SpotifyDaylistPeriod.EVENING
+            in 1..5, 12, in 13..17 -> MetrofyDaylistPeriod.AFTERNOON
+            in 6..11, in 18..23 -> MetrofyDaylistPeriod.EVENING
             else -> null
         }
     }
@@ -491,7 +491,7 @@ private fun sanitizePlaylistHint(rawName: String): String? {
     return trimmed.takeIf { it.isNotBlank() }
 }
 
-object SpotifyDaylistDescriptor {
+object MetrofyDaylistDescriptor {
     private const val PRIOR_LEVEL_STEP = 0.05
     private const val PRIOR_SCORE_WEIGHT = 2.5
 
@@ -525,11 +525,11 @@ object SpotifyDaylistDescriptor {
     private const val HINT_PRIMARY_BONUS = 0.2
 
     private val specificMoods =
-        SpotifyDaylistMood.entries.filter { it != SpotifyDaylistMood.ECLECTIC_MIX }
+        MetrofyDaylistMood.entries.filter { it != MetrofyDaylistMood.ECLECTIC_MIX }
 
-    private val moodKeywordWeights: Map<SpotifyDaylistMood, Map<String, Double>> =
+    private val moodKeywordWeights: Map<MetrofyDaylistMood, Map<String, Double>> =
         mapOf(
-            SpotifyDaylistMood.CHILL_AMBIENT to
+            MetrofyDaylistMood.CHILL_AMBIENT to
                 mapOf(
                     "chill" to 2.8,
                     "chillout" to 2.8,
@@ -631,7 +631,7 @@ object SpotifyDaylistDescriptor {
                     "atardecer" to 1.4,
                     "background" to 1.6,
                 ),
-            SpotifyDaylistMood.INTROSPECTIVE to
+            MetrofyDaylistMood.INTROSPECTIVE to
                 mapOf(
                     "sad" to 3.0,
                     "sadness" to 2.8,
@@ -711,7 +711,7 @@ object SpotifyDaylistDescriptor {
                     "longing" to 2.6,
                     "anhelo" to 2.4,
                 ),
-            SpotifyDaylistMood.UPBEAT_ENERGY to
+            MetrofyDaylistMood.UPBEAT_ENERGY to
                 mapOf(
                     "workout" to 3.2,
                     "work out" to 2.8,
@@ -806,7 +806,7 @@ object SpotifyDaylistDescriptor {
                     "salsa" to 1.4,
                     "cumbia" to 1.4,
                 ),
-            SpotifyDaylistMood.URBAN_GROOVE to
+            MetrofyDaylistMood.URBAN_GROOVE to
                 mapOf(
                     "hip hop" to 3.2,
                     "rap" to 3.2,
@@ -867,7 +867,7 @@ object SpotifyDaylistDescriptor {
                     "phonk" to 2.4,
                     "memphis" to 2.4,
                 ),
-            SpotifyDaylistMood.INDIE_ALTERNATIVE to
+            MetrofyDaylistMood.INDIE_ALTERNATIVE to
                 mapOf(
                     "indie" to 3.2,
                     "alternative" to 2.8,
@@ -914,7 +914,7 @@ object SpotifyDaylistDescriptor {
                     "vinyl" to 2.0,
                     "vinilo" to 2.0,
                 ),
-            SpotifyDaylistMood.ELECTRONIC_PULSE to
+            MetrofyDaylistMood.ELECTRONIC_PULSE to
                 mapOf(
                     "electronic" to 3.2,
                     "electronica" to 3.0,
@@ -966,7 +966,7 @@ object SpotifyDaylistDescriptor {
                     "party" to 1.2,
                     "dance" to 1.6,
                 ),
-            SpotifyDaylistMood.CINEMATIC_FOCUS to
+            MetrofyDaylistMood.CINEMATIC_FOCUS to
                 mapOf(
                     "cinematic" to 3.2,
                     "cinematográfico" to 3.0,
@@ -1054,7 +1054,7 @@ object SpotifyDaylistDescriptor {
                     "medieval" to 2.0,
                     "dune" to 1.2,
                 ),
-            SpotifyDaylistMood.ECLECTIC_MIX to
+            MetrofyDaylistMood.ECLECTIC_MIX to
                 mapOf(
                     "eclectic" to 3.0,
                     "ecléctico" to 3.0,
@@ -1097,7 +1097,7 @@ object SpotifyDaylistDescriptor {
                 ),
         )
 
-    private val moodKeywords: Map<SpotifyDaylistMood, List<MoodKeyword>> =
+    private val moodKeywords: Map<MetrofyDaylistMood, List<MoodKeyword>> =
         moodKeywordWeights.mapValues { (_, weights) ->
             weights.map { (phrase, weight) -> MoodKeyword(phrase, weight) }
         }
@@ -1108,23 +1108,23 @@ object SpotifyDaylistDescriptor {
      * Playlist names and song metadata are matched against English and Spanish vibe keywords.
      * Song duration cues gently favor long tracks for cinematic/chill moods and short tracks for
      * upbeat/urban moods. The time-of-day prior only shifts close scores, while conflicting strong
-     * signals fall back to [SpotifyDaylistMood.ECLECTIC_MIX].
+     * signals fall back to [MetrofyDaylistMood.ECLECTIC_MIX].
      */
     fun inferMood(
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         isWeekend: Boolean,
         playlistNames: Collection<String>,
         songs: List<SongItem>,
-    ): SpotifyDaylistContext {
+    ): MetrofyDaylistContext {
         val playlistSignals = analyzePlaylists(playlistNames)
-        val rawScores = SpotifyDaylistMood.entries.associateWith { 0.0 }.toMutableMap()
+        val rawScores = MetrofyDaylistMood.entries.associateWith { 0.0 }.toMutableMap()
 
         playlistSignals.values.forEach { signal ->
-            SpotifyDaylistMood.entries.forEach { mood ->
+            MetrofyDaylistMood.entries.forEach { mood ->
                 rawScores[mood] = (rawScores[mood] ?: 0.0) + (signal.moodScores[mood] ?: 0.0)
             }
         }
-        SpotifyDaylistMood.entries.forEach { mood ->
+        MetrofyDaylistMood.entries.forEach { mood ->
             rawScores[mood] = minOf(rawScores.getValue(mood), MAX_PLAYLIST_MOOD_TOTAL)
         }
 
@@ -1133,22 +1133,22 @@ object SpotifyDaylistDescriptor {
         }
 
         val adjustedScores = rawScores.toMutableMap()
-        SpotifyDaylistMood.entries.forEach { mood ->
+        MetrofyDaylistMood.entries.forEach { mood ->
             val prior = computeTimeOfDayPrior(mood, period, isWeekend)
             adjustedScores[mood] = adjustedScores.getValue(mood) + (prior - 1.0) * PRIOR_SCORE_WEIGHT
         }
 
         val specificRanking =
             specificMoods.sortedWith(
-                compareByDescending<SpotifyDaylistMood> { adjustedScores.getValue(it) }
+                compareByDescending<MetrofyDaylistMood> { adjustedScores.getValue(it) }
                     .thenBy { it.ordinal },
             )
         val topSpecific = specificRanking.first()
         val secondSpecific = specificRanking[1]
         val topSpecificScore = adjustedScores.getValue(topSpecific)
         val secondSpecificScore = adjustedScores.getValue(secondSpecific)
-        val eclecticRaw = rawScores.getValue(SpotifyDaylistMood.ECLECTIC_MIX)
-        val eclecticScore = adjustedScores.getValue(SpotifyDaylistMood.ECLECTIC_MIX)
+        val eclecticRaw = rawScores.getValue(MetrofyDaylistMood.ECLECTIC_MIX)
+        val eclecticScore = adjustedScores.getValue(MetrofyDaylistMood.ECLECTIC_MIX)
 
         val mixedSignals =
             topSpecificScore >= MIXED_MIN_TOP_SCORE &&
@@ -1159,7 +1159,7 @@ object SpotifyDaylistDescriptor {
 
         val primaryMood =
             if (mixedSignals || explicitEclectic) {
-                SpotifyDaylistMood.ECLECTIC_MIX
+                MetrofyDaylistMood.ECLECTIC_MIX
             } else {
                 topSpecific
             }
@@ -1182,7 +1182,7 @@ object SpotifyDaylistDescriptor {
                 isWeekend = isWeekend,
             )
 
-        return SpotifyDaylistContext(
+        return MetrofyDaylistContext(
             period = period,
             isWeekend = isWeekend,
             primaryMood = primaryMood,
@@ -1198,112 +1198,112 @@ object SpotifyDaylistDescriptor {
      * or use `(prior - 1.0)` as a small additive tie-break that matches [inferMood].
      */
     fun computeTimeOfDayPrior(
-        mood: SpotifyDaylistMood,
-        period: SpotifyDaylistPeriod,
+        mood: MetrofyDaylistMood,
+        period: MetrofyDaylistPeriod,
         isWeekend: Boolean,
     ): Double {
         val level =
             when (period) {
-                SpotifyDaylistPeriod.MORNING -> {
+                MetrofyDaylistPeriod.MORNING -> {
                     if (isWeekend) {
                         when (mood) {
-                            SpotifyDaylistMood.CHILL_AMBIENT -> 2.0
-                            SpotifyDaylistMood.INTROSPECTIVE -> 0.5
-                            SpotifyDaylistMood.UPBEAT_ENERGY -> 1.2
-                            SpotifyDaylistMood.URBAN_GROOVE -> -0.5
-                            SpotifyDaylistMood.INDIE_ALTERNATIVE -> 1.0
-                            SpotifyDaylistMood.ELECTRONIC_PULSE -> -0.5
-                            SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.0
-                            SpotifyDaylistMood.ECLECTIC_MIX -> 0.0
+                            MetrofyDaylistMood.CHILL_AMBIENT -> 2.0
+                            MetrofyDaylistMood.INTROSPECTIVE -> 0.5
+                            MetrofyDaylistMood.UPBEAT_ENERGY -> 1.2
+                            MetrofyDaylistMood.URBAN_GROOVE -> -0.5
+                            MetrofyDaylistMood.INDIE_ALTERNATIVE -> 1.0
+                            MetrofyDaylistMood.ELECTRONIC_PULSE -> -0.5
+                            MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.0
+                            MetrofyDaylistMood.ECLECTIC_MIX -> 0.0
                         }
                     } else {
                         when (mood) {
-                            SpotifyDaylistMood.CHILL_AMBIENT -> -0.5
-                            SpotifyDaylistMood.INTROSPECTIVE -> -1.0
-                            SpotifyDaylistMood.UPBEAT_ENERGY -> 2.0
-                            SpotifyDaylistMood.URBAN_GROOVE -> 0.5
-                            SpotifyDaylistMood.INDIE_ALTERNATIVE -> 0.0
-                            SpotifyDaylistMood.ELECTRONIC_PULSE -> 0.0
-                            SpotifyDaylistMood.CINEMATIC_FOCUS -> 1.0
-                            SpotifyDaylistMood.ECLECTIC_MIX -> 0.0
+                            MetrofyDaylistMood.CHILL_AMBIENT -> -0.5
+                            MetrofyDaylistMood.INTROSPECTIVE -> -1.0
+                            MetrofyDaylistMood.UPBEAT_ENERGY -> 2.0
+                            MetrofyDaylistMood.URBAN_GROOVE -> 0.5
+                            MetrofyDaylistMood.INDIE_ALTERNATIVE -> 0.0
+                            MetrofyDaylistMood.ELECTRONIC_PULSE -> 0.0
+                            MetrofyDaylistMood.CINEMATIC_FOCUS -> 1.0
+                            MetrofyDaylistMood.ECLECTIC_MIX -> 0.0
                         }
                     }
                 }
 
-                SpotifyDaylistPeriod.AFTERNOON -> {
+                MetrofyDaylistPeriod.AFTERNOON -> {
                     if (isWeekend) {
                         when (mood) {
-                            SpotifyDaylistMood.CHILL_AMBIENT -> 0.0
-                            SpotifyDaylistMood.INTROSPECTIVE -> 0.0
-                            SpotifyDaylistMood.UPBEAT_ENERGY -> 2.0
-                            SpotifyDaylistMood.URBAN_GROOVE -> 1.2
-                            SpotifyDaylistMood.INDIE_ALTERNATIVE -> 1.5
-                            SpotifyDaylistMood.ELECTRONIC_PULSE -> 1.0
-                            SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.0
-                            SpotifyDaylistMood.ECLECTIC_MIX -> 0.0
+                            MetrofyDaylistMood.CHILL_AMBIENT -> 0.0
+                            MetrofyDaylistMood.INTROSPECTIVE -> 0.0
+                            MetrofyDaylistMood.UPBEAT_ENERGY -> 2.0
+                            MetrofyDaylistMood.URBAN_GROOVE -> 1.2
+                            MetrofyDaylistMood.INDIE_ALTERNATIVE -> 1.5
+                            MetrofyDaylistMood.ELECTRONIC_PULSE -> 1.0
+                            MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.0
+                            MetrofyDaylistMood.ECLECTIC_MIX -> 0.0
                         }
                     } else {
                         when (mood) {
-                            SpotifyDaylistMood.CHILL_AMBIENT -> -1.0
-                            SpotifyDaylistMood.INTROSPECTIVE -> -1.0
-                            SpotifyDaylistMood.UPBEAT_ENERGY -> 2.0
-                            SpotifyDaylistMood.URBAN_GROOVE -> 1.2
-                            SpotifyDaylistMood.INDIE_ALTERNATIVE -> 1.0
-                            SpotifyDaylistMood.ELECTRONIC_PULSE -> 0.5
-                            SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.0
-                            SpotifyDaylistMood.ECLECTIC_MIX -> 0.0
+                            MetrofyDaylistMood.CHILL_AMBIENT -> -1.0
+                            MetrofyDaylistMood.INTROSPECTIVE -> -1.0
+                            MetrofyDaylistMood.UPBEAT_ENERGY -> 2.0
+                            MetrofyDaylistMood.URBAN_GROOVE -> 1.2
+                            MetrofyDaylistMood.INDIE_ALTERNATIVE -> 1.0
+                            MetrofyDaylistMood.ELECTRONIC_PULSE -> 0.5
+                            MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.0
+                            MetrofyDaylistMood.ECLECTIC_MIX -> 0.0
                         }
                     }
                 }
 
-                SpotifyDaylistPeriod.EVENING -> {
+                MetrofyDaylistPeriod.EVENING -> {
                     if (isWeekend) {
                         when (mood) {
-                            SpotifyDaylistMood.CHILL_AMBIENT -> 0.0
-                            SpotifyDaylistMood.INTROSPECTIVE -> 0.0
-                            SpotifyDaylistMood.UPBEAT_ENERGY -> 2.0
-                            SpotifyDaylistMood.URBAN_GROOVE -> 1.5
-                            SpotifyDaylistMood.INDIE_ALTERNATIVE -> 1.2
-                            SpotifyDaylistMood.ELECTRONIC_PULSE -> 1.2
-                            SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.0
-                            SpotifyDaylistMood.ECLECTIC_MIX -> 0.0
+                            MetrofyDaylistMood.CHILL_AMBIENT -> 0.0
+                            MetrofyDaylistMood.INTROSPECTIVE -> 0.0
+                            MetrofyDaylistMood.UPBEAT_ENERGY -> 2.0
+                            MetrofyDaylistMood.URBAN_GROOVE -> 1.5
+                            MetrofyDaylistMood.INDIE_ALTERNATIVE -> 1.2
+                            MetrofyDaylistMood.ELECTRONIC_PULSE -> 1.2
+                            MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.0
+                            MetrofyDaylistMood.ECLECTIC_MIX -> 0.0
                         }
                     } else {
                         when (mood) {
-                            SpotifyDaylistMood.CHILL_AMBIENT -> 0.0
-                            SpotifyDaylistMood.INTROSPECTIVE -> 0.0
-                            SpotifyDaylistMood.UPBEAT_ENERGY -> 1.0
-                            SpotifyDaylistMood.URBAN_GROOVE -> 1.5
-                            SpotifyDaylistMood.INDIE_ALTERNATIVE -> 2.0
-                            SpotifyDaylistMood.ELECTRONIC_PULSE -> 1.0
-                            SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.0
-                            SpotifyDaylistMood.ECLECTIC_MIX -> 0.0
+                            MetrofyDaylistMood.CHILL_AMBIENT -> 0.0
+                            MetrofyDaylistMood.INTROSPECTIVE -> 0.0
+                            MetrofyDaylistMood.UPBEAT_ENERGY -> 1.0
+                            MetrofyDaylistMood.URBAN_GROOVE -> 1.5
+                            MetrofyDaylistMood.INDIE_ALTERNATIVE -> 2.0
+                            MetrofyDaylistMood.ELECTRONIC_PULSE -> 1.0
+                            MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.0
+                            MetrofyDaylistMood.ECLECTIC_MIX -> 0.0
                         }
                     }
                 }
 
-                SpotifyDaylistPeriod.LATE_NIGHT -> {
+                MetrofyDaylistPeriod.LATE_NIGHT -> {
                     if (isWeekend) {
                         when (mood) {
-                            SpotifyDaylistMood.CHILL_AMBIENT -> 1.8
-                            SpotifyDaylistMood.INTROSPECTIVE -> 1.5
-                            SpotifyDaylistMood.UPBEAT_ENERGY -> -0.5
-                            SpotifyDaylistMood.URBAN_GROOVE -> 0.0
-                            SpotifyDaylistMood.INDIE_ALTERNATIVE -> 0.2
-                            SpotifyDaylistMood.ELECTRONIC_PULSE -> 1.0
-                            SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.6
-                            SpotifyDaylistMood.ECLECTIC_MIX -> 0.0
+                            MetrofyDaylistMood.CHILL_AMBIENT -> 1.8
+                            MetrofyDaylistMood.INTROSPECTIVE -> 1.5
+                            MetrofyDaylistMood.UPBEAT_ENERGY -> -0.5
+                            MetrofyDaylistMood.URBAN_GROOVE -> 0.0
+                            MetrofyDaylistMood.INDIE_ALTERNATIVE -> 0.2
+                            MetrofyDaylistMood.ELECTRONIC_PULSE -> 1.0
+                            MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.6
+                            MetrofyDaylistMood.ECLECTIC_MIX -> 0.0
                         }
                     } else {
                         when (mood) {
-                            SpotifyDaylistMood.CHILL_AMBIENT -> 2.0
-                            SpotifyDaylistMood.INTROSPECTIVE -> 1.6
-                            SpotifyDaylistMood.UPBEAT_ENERGY -> -1.5
-                            SpotifyDaylistMood.URBAN_GROOVE -> -1.5
-                            SpotifyDaylistMood.INDIE_ALTERNATIVE -> 0.0
-                            SpotifyDaylistMood.ELECTRONIC_PULSE -> 0.2
-                            SpotifyDaylistMood.CINEMATIC_FOCUS -> 0.8
-                            SpotifyDaylistMood.ECLECTIC_MIX -> 0.0
+                            MetrofyDaylistMood.CHILL_AMBIENT -> 2.0
+                            MetrofyDaylistMood.INTROSPECTIVE -> 1.6
+                            MetrofyDaylistMood.UPBEAT_ENERGY -> -1.5
+                            MetrofyDaylistMood.URBAN_GROOVE -> -1.5
+                            MetrofyDaylistMood.INDIE_ALTERNATIVE -> 0.0
+                            MetrofyDaylistMood.ELECTRONIC_PULSE -> 0.2
+                            MetrofyDaylistMood.CINEMATIC_FOCUS -> 0.8
+                            MetrofyDaylistMood.ECLECTIC_MIX -> 0.0
                         }
                     }
                 }
@@ -1319,7 +1319,7 @@ object SpotifyDaylistDescriptor {
             val paddedName = " $normalizedName "
             val cues = timeOfDayCues(normalizedName)
             val moodScores =
-                SpotifyDaylistMood.entries.associateWith { mood ->
+                MetrofyDaylistMood.entries.associateWith { mood ->
                     val keywordScore = keywordScoreForMood(mood, paddedName)
                     val cueScore = cues.moodBonus(mood)
                     minOf(MAX_PLAYLIST_MOOD_SCORE, keywordScore + cueScore)
@@ -1335,18 +1335,18 @@ object SpotifyDaylistDescriptor {
     }
 
     private fun keywordScoreForMood(
-        mood: SpotifyDaylistMood,
+        mood: MetrofyDaylistMood,
         paddedNormalizedText: String,
     ): Double =
         moodKeywords[mood].orEmpty().sumOf { keyword ->
             if (paddedNormalizedText.contains(keyword.paddedNormalizedPhrase)) keyword.weight else 0.0
         }
 
-    private fun songSignalScores(songs: List<SongItem>): Map<SpotifyDaylistMood, Double> {
-        val result = SpotifyDaylistMood.entries.associateWith { 0.0 }.toMutableMap()
+    private fun songSignalScores(songs: List<SongItem>): Map<MetrofyDaylistMood, Double> {
+        val result = MetrofyDaylistMood.entries.associateWith { 0.0 }.toMutableMap()
         if (songs.isEmpty()) return result
 
-        val metadataTotals = SpotifyDaylistMood.entries.associateWith { 0.0 }.toMutableMap()
+        val metadataTotals = MetrofyDaylistMood.entries.associateWith { 0.0 }.toMutableMap()
         var timedCount = 0
         var longCount = 0
         var veryLongCount = 0
@@ -1414,23 +1414,23 @@ object SpotifyDaylistDescriptor {
             val shortRatio = shortCount / total
             val veryShortRatio = veryShortCount / total
 
-            result[SpotifyDaylistMood.CINEMATIC_FOCUS] =
-                result.getValue(SpotifyDaylistMood.CINEMATIC_FOCUS) +
+            result[MetrofyDaylistMood.CINEMATIC_FOCUS] =
+                result.getValue(MetrofyDaylistMood.CINEMATIC_FOCUS) +
                 (longRatio * 1.8 + veryLongRatio * 0.4 + longInstrumentalRatio * 0.8) * confidence
-            result[SpotifyDaylistMood.CHILL_AMBIENT] =
-                result.getValue(SpotifyDaylistMood.CHILL_AMBIENT) +
+            result[MetrofyDaylistMood.CHILL_AMBIENT] =
+                result.getValue(MetrofyDaylistMood.CHILL_AMBIENT) +
                 (longRatio * 1.0 + longInstrumentalRatio * 0.4) * confidence
-            result[SpotifyDaylistMood.INTROSPECTIVE] =
-                result.getValue(SpotifyDaylistMood.INTROSPECTIVE) +
+            result[MetrofyDaylistMood.INTROSPECTIVE] =
+                result.getValue(MetrofyDaylistMood.INTROSPECTIVE) +
                 longRatio * 0.45 * confidence
-            result[SpotifyDaylistMood.URBAN_GROOVE] =
-                result.getValue(SpotifyDaylistMood.URBAN_GROOVE) +
+            result[MetrofyDaylistMood.URBAN_GROOVE] =
+                result.getValue(MetrofyDaylistMood.URBAN_GROOVE) +
                 (shortRatio * 1.25 + veryShortRatio * 0.35) * confidence
-            result[SpotifyDaylistMood.UPBEAT_ENERGY] =
-                result.getValue(SpotifyDaylistMood.UPBEAT_ENERGY) +
+            result[MetrofyDaylistMood.UPBEAT_ENERGY] =
+                result.getValue(MetrofyDaylistMood.UPBEAT_ENERGY) +
                 (shortRatio * 1.15 + veryShortRatio * 0.25) * confidence
-            result[SpotifyDaylistMood.ELECTRONIC_PULSE] =
-                result.getValue(SpotifyDaylistMood.ELECTRONIC_PULSE) +
+            result[MetrofyDaylistMood.ELECTRONIC_PULSE] =
+                result.getValue(MetrofyDaylistMood.ELECTRONIC_PULSE) +
                 shortRatio * 0.35 * confidence
         }
 
@@ -1441,13 +1441,13 @@ object SpotifyDaylistDescriptor {
     }
 
     private fun selectSecondaryMood(
-        primaryMood: SpotifyDaylistMood,
-        topSpecific: SpotifyDaylistMood,
-        secondSpecific: SpotifyDaylistMood,
-        rawScores: Map<SpotifyDaylistMood, Double>,
-        adjustedScores: Map<SpotifyDaylistMood, Double>,
-    ): SpotifyDaylistMood? {
-        if (primaryMood == SpotifyDaylistMood.ECLECTIC_MIX) {
+        primaryMood: MetrofyDaylistMood,
+        topSpecific: MetrofyDaylistMood,
+        secondSpecific: MetrofyDaylistMood,
+        rawScores: Map<MetrofyDaylistMood, Double>,
+        adjustedScores: Map<MetrofyDaylistMood, Double>,
+    ): MetrofyDaylistMood? {
+        if (primaryMood == MetrofyDaylistMood.ECLECTIC_MIX) {
             val candidateAdjusted = adjustedScores.getValue(topSpecific)
             val candidateRaw = rawScores.getValue(topSpecific)
             return topSpecific.takeIf { candidateAdjusted >= SECONDARY_MIN_SCORE && candidateRaw >= SECONDARY_MIN_RAW }
@@ -1464,9 +1464,9 @@ object SpotifyDaylistDescriptor {
 
     private fun selectMatchedPlaylistHint(
         signals: Collection<PlaylistSignal>,
-        primaryMood: SpotifyDaylistMood,
-        secondaryMood: SpotifyDaylistMood?,
-        period: SpotifyDaylistPeriod,
+        primaryMood: MetrofyDaylistMood,
+        secondaryMood: MetrofyDaylistMood?,
+        period: MetrofyDaylistPeriod,
         isWeekend: Boolean,
     ): String? {
         if (signals.isEmpty()) return null
@@ -1511,10 +1511,10 @@ object SpotifyDaylistDescriptor {
 }
 
 /**
- * Convenience entry point mirroring [SpotifyDaylistDescriptor.computeTimeOfDayPrior].
+ * Convenience entry point mirroring [MetrofyDaylistDescriptor.computeTimeOfDayPrior].
  */
 fun computeTimeOfDayPrior(
-    mood: SpotifyDaylistMood,
-    period: SpotifyDaylistPeriod,
+    mood: MetrofyDaylistMood,
+    period: MetrofyDaylistPeriod,
     isWeekend: Boolean,
-): Double = SpotifyDaylistDescriptor.computeTimeOfDayPrior(mood, period, isWeekend)
+): Double = MetrofyDaylistDescriptor.computeTimeOfDayPrior(mood, period, isWeekend)

@@ -1,16 +1,21 @@
 package com.metrolist.android.onboarding
 
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import androidx.room3.useReaderConnection
+import com.metrolist.android.MainActivity
 import com.metrolist.shared.db.DATABASE_VERSION
 import com.metrolist.shared.db.checkAndroidDatabaseVersion
 import com.metrolist.shared.db.getDatabaseBuilder
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.onboarding.OnboardingPage
+import com.metrolist.shared.utils.isCrashReportingAvailable
 import com.russhwolf.settings.MapSettings
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -124,4 +129,65 @@ class LegacyMigrationRecoveryTest {
                 Settings.replaceSharedForTest(null)
             }
         }
+
+    @Test
+    fun freshOnboardingOffersImportAfterNotificationsWithoutCrashReporting() {
+        val pages =
+            buildOnboardingPages(
+                hasLegacyInstallation = false,
+                libraryStartedFresh = false,
+                crashReportingAvailable = false,
+            )
+        assertFalse(OnboardingPage.CRASH_REPORTS in pages)
+        assertFalse(OnboardingPage.MIGRATION in pages)
+        assertFalse(OnboardingPage.MIGRATION_COMPLETE in pages)
+        val notificationsIndex = pages.indexOf(OnboardingPage.NOTIFICATIONS)
+        assertTrue(notificationsIndex >= 0)
+        assertTrue(pages.indexOf(OnboardingPage.IMPORT_MUSIC) > notificationsIndex)
+        assertEquals(OnboardingPage.FINISH, pages.last())
+    }
+
+    @Test
+    fun legacyMigrationSkipsImportUnlessStartingFresh() {
+        val migrationPages =
+            buildOnboardingPages(
+                hasLegacyInstallation = true,
+                libraryStartedFresh = false,
+                crashReportingAvailable = false,
+            )
+        assertTrue(OnboardingPage.MIGRATION in migrationPages)
+        assertTrue(OnboardingPage.MIGRATION_COMPLETE in migrationPages)
+        assertFalse(OnboardingPage.IMPORT_MUSIC in migrationPages)
+
+        val freshPages =
+            buildOnboardingPages(
+                hasLegacyInstallation = true,
+                libraryStartedFresh = true,
+                crashReportingAvailable = false,
+            )
+        assertFalse(OnboardingPage.MIGRATION in freshPages)
+        assertFalse(OnboardingPage.MIGRATION_COMPLETE in freshPages)
+        assertTrue(OnboardingPage.IMPORT_MUSIC in freshPages)
+    }
+
+    @Test
+    fun onboardingCompletionRoutesToImportAndPreservesIncomingIntent() {
+        val incoming = Intent(MainActivity.ACTION_SEARCH)
+        assertSame(incoming, resolveOnboardingCompletionIntent(OnboardingDestination.HOME, incoming))
+
+        val login = resolveOnboardingCompletionIntent(OnboardingDestination.LOGIN, null)
+        assertEquals(MainActivity.ACTION_LOGIN, login?.action)
+
+        val backup = resolveOnboardingCompletionIntent(OnboardingDestination.BACKUP_RESTORE, null)
+        assertEquals(MainActivity.ACTION_BACKUP_RESTORE, backup?.action)
+
+        val spotify = resolveOnboardingCompletionIntent(OnboardingDestination.IMPORT_SPOTIFY, null)
+        assertEquals(MainActivity.ACTION_PLAYLIST_IMPORT, spotify?.action)
+        assertTrue(spotify?.getBooleanExtra(MainActivity.EXTRA_AUTO_OPEN_SPOTIFY, false) == true)
+    }
+
+    @Test
+    fun crashReportingIsUnavailableInThisBuild() {
+        assertFalse(isCrashReportingAvailable())
+    }
 }

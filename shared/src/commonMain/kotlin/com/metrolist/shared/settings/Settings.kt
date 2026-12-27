@@ -97,6 +97,7 @@ import com.metrolist.shared.constants.DevtoolsUnlockedKey
 import com.metrolist.shared.constants.DisableAnimatedArtworkOnMobileDataKey
 import com.metrolist.shared.constants.DiscordAlbumTemplateKey
 import com.metrolist.shared.constants.DiscordPendingAuthSessionKey
+import com.metrolist.shared.constants.DismissedEmptyLibraryImportCardKey
 import com.metrolist.shared.constants.DownloadQueueJsonKey
 import com.metrolist.shared.constants.DownloadedCollectionSortDirectionKey
 import com.metrolist.shared.constants.DownloadedCollectionSortKey
@@ -127,6 +128,8 @@ import com.metrolist.shared.constants.HideRecentSearchesKey
 import com.metrolist.shared.constants.HideShortSongsKey
 import com.metrolist.shared.constants.HistoryPlaylistsEnabledKey
 import com.metrolist.shared.constants.ImportManualMatchOverridesKey
+import com.metrolist.shared.constants.ImportRateLimitCooldownUntilKey
+import com.metrolist.shared.constants.ImportRateLimitStrikesKey
 import com.metrolist.shared.constants.IosCustomFontFileKey
 import com.metrolist.shared.constants.IosCustomFontNameKey
 import com.metrolist.shared.constants.IosCustomFontRevisionKey
@@ -367,7 +370,10 @@ class Settings(
 
     var artistNameAliasesJson by preference(ArtistNameAliasesJsonKey, "{}")
     var importManualMatchOverrides by preference(ImportManualMatchOverridesKey, "")
+    var importRateLimitCooldownUntil by preference(ImportRateLimitCooldownUntilKey, 0L)
+    var importRateLimitStrikes by preference(ImportRateLimitStrikesKey, 0)
     var pendingPlaylistImports by preference(PendingPlaylistImportsKey, "")
+    var dismissedEmptyLibraryImportCard by preference(DismissedEmptyLibraryImportCardKey, false)
     var playbackClientStatsJson by preference(PlaybackClientStatsJsonKey, "{}")
     var playbackClientStatsLaunches by preference(PlaybackClientStatsLaunchesKey, 0)
     val artistNameAliases: Map<String, String> by derivedStateOf { ArtistNameAliases.deserialize(artistNameAliasesJson) }

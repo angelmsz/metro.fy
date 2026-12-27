@@ -25,7 +25,7 @@ private const val MIX_EPSILON = 1e-9
 private const val MIX_SECONDARY_SEED_POOL = 5
 private const val MIX_DAYLIST_FAMILIAR_RATIO = 0.55
 
-private const val MIX_WEEK_MS = 7L * SPOTIFY_DAY_MS
+private const val MIX_WEEK_MS = 7L * METROFY_DAY_MS
 
 private data class MixScoredSong(
     val song: SongItem,
@@ -74,23 +74,23 @@ private class MixRelatedAccumulator(
     }
 }
 
-object SpotifyMixAlgorithms {
+object MetrofyMixAlgorithms {
     /**
      * Clusters artists with PMI-weighted farthest-point K-medoids seeding followed by
      * iterative modularity-style refinement with gentle cluster-size balancing.
      */
     fun clusterArtistsPmiKMedoids(
-        artists: List<SpotifyArtistScore>,
+        artists: List<ArtistScore>,
         mixCount: Int,
         artistPmiCooccurrence: Map<Pair<String, String>, Double> = emptyMap(),
         artistCooccurrence: Map<Pair<String, String>, Double> = emptyMap(),
         refinementPasses: Int = 6,
-    ): List<List<SpotifyArtistScore>> {
+    ): List<List<ArtistScore>> {
         if (mixCount <= 0 || artists.isEmpty()) return emptyList()
         val ordered =
             artists
                 .distinctBy { it.artistId }
-                .sortedWith(compareByDescending<SpotifyArtistScore> { it.score }.thenBy { it.artistId })
+                .sortedWith(compareByDescending<ArtistScore> { it.score }.thenBy { it.artistId })
         val clusterCount = mixCount.coerceAtMost(ordered.size)
         val artistCount = ordered.size
         val degrees = cooccurrenceDegrees(artistCooccurrence)
@@ -221,7 +221,7 @@ object SpotifyMixAlgorithms {
             .map { members ->
                 members
                     .map { index -> ordered[index] }
-                    .sortedWith(compareByDescending<SpotifyArtistScore> { it.score }.thenBy { it.artistId })
+                    .sortedWith(compareByDescending<ArtistScore> { it.score }.thenBy { it.artistId })
             }
     }
 
@@ -230,14 +230,14 @@ object SpotifyMixAlgorithms {
      * dedicated to the active Daylist period/vibe.
      */
     fun selectClusterAwareRadioSeeds(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         songsById: Map<String, SongItem>,
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         nowMs: Long = 0L,
-        clusters: List<List<SpotifyArtistScore>> = emptyList(),
+        clusters: List<List<ArtistScore>> = emptyList(),
         maxSeeds: Int = MIX_DEFAULT_RADIO_SEEDS,
         artistPmiCooccurrence: Map<Pair<String, String>, Double> = emptyMap(),
-        daylistVibeArtistScores: Map<SpotifyDaylistPeriod, Map<String, Double>> = emptyMap(),
+        daylistVibeArtistScores: Map<MetrofyDaylistPeriod, Map<String, Double>> = emptyMap(),
         skippedSongIds: Set<String> = emptySet(),
         isNoiseTrack: (SongItem) -> Boolean = { false },
     ): List<SongItem> {
@@ -248,7 +248,7 @@ object SpotifyMixAlgorithms {
                 clusters = clusters,
                 artistPmiCooccurrence = artistPmiCooccurrence,
             )
-        val dayNumber = nowMs.coerceAtLeast(0L) / SPOTIFY_DAY_MS
+        val dayNumber = nowMs.coerceAtLeast(0L) / METROFY_DAY_MS
         val eligibleSongs =
             songsById.values
                 .filter { song ->
@@ -263,12 +263,12 @@ object SpotifyMixAlgorithms {
 
         fun isUnusedByArtist(song: SongItem): Boolean {
             if (song.id in usedSongIds) return false
-            return song.spotifyMixArtistKeys().none { it in usedArtistKeys }
+            return song.metrofyMixArtistKeys().none { it in usedArtistKeys }
         }
 
         fun addSeed(song: SongItem) {
             usedSongIds += song.id
-            song.spotifyMixArtistKeys().forEach { usedArtistKeys += it }
+            song.metrofyMixArtistKeys().forEach { usedArtistKeys += it }
             result += song
         }
 
@@ -278,7 +278,7 @@ object SpotifyMixAlgorithms {
                 eligibleSongs
                     .filter { song ->
                         profile.songScore(song.id) > 0.0 &&
-                            song.spotifyMixArtistKeys().any { it in clusterArtistIds }
+                            song.metrofyMixArtistKeys().any { it in clusterArtistIds }
                     }.sortedWith(
                         compareByDescending<SongItem> { song -> profile.songScore(song.id) }
                             .thenBy { song -> song.id },
@@ -302,7 +302,7 @@ object SpotifyMixAlgorithms {
             val secondaryPool =
                 clusterSongs[clusterIndex]
                     .filter { song -> isUnusedByArtist(song) }
-                    .distinctBy { song -> song.spotifyMixArtistKeys().first() }
+                    .distinctBy { song -> song.metrofyMixArtistKeys().first() }
                     .take(MIX_SECONDARY_SEED_POOL)
             if (secondaryPool.isEmpty()) continue
             val rotatedIndex = ((dayNumber + clusterIndex) % secondaryPool.size).toInt()
@@ -328,7 +328,7 @@ object SpotifyMixAlgorithms {
             eligibleSongs
                 .filter { song -> song.id !in usedSongIds }
                 .mapNotNull { song ->
-                    val artistKeys = song.spotifyMixArtistKeys()
+                    val artistKeys = song.metrofyMixArtistKeys()
                     val periodSong = periodSongScores[song.id] ?: 0.0
                     val periodArtist =
                         artistKeys.maxOfOrNull { periodArtistScores[it] ?: 0.0 } ?: 0.0
@@ -373,7 +373,7 @@ object SpotifyMixAlgorithms {
             for ((song, _) in rankedDaylistSeeds) {
                 if (selectedDaylist >= daylistBudget || result.size >= maxSeeds) break
                 if (song.id in usedSongIds) continue
-                val artistKeys = song.spotifyMixArtistKeys()
+                val artistKeys = song.metrofyMixArtistKeys()
                 if (artistKeys.any { it in lastSeedArtistKeys }) continue
                 addSeed(song)
                 lastSeedArtistKeys = artistKeys.toSet()
@@ -388,12 +388,12 @@ object SpotifyMixAlgorithms {
      * skip fatigue, weekly rotation, balanced cluster round-robin, and artist spacing.
      */
     fun planDiscoverWeeklyV2(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         relatedBySeedId: Map<String, List<SongItem>>,
         limit: Int = MIX_DEFAULT_DISCOVER_LIMIT,
         maxSongsPerArtist: Int = 2,
         nowMs: Long = 0L,
-        clusters: List<List<SpotifyArtistScore>> = emptyList(),
+        clusters: List<List<ArtistScore>> = emptyList(),
         artistPmiCooccurrence: Map<Pair<String, String>, Double> = emptyMap(),
         knownTrackSignatures: Set<String> = emptySet(),
         skippedSongIds: Set<String> = emptySet(),
@@ -438,7 +438,7 @@ object SpotifyMixAlgorithms {
                     val signature = signatureOf(candidate)
                     if (signature in knownTrackSignatures) return@forEachIndexed
 
-                    val artistKeys = candidate.spotifyMixArtistKeys()
+                    val artistKeys = candidate.metrofyMixArtistKeys()
                     val artistAffinity =
                         artistKeys.maxOfOrNull { key -> profile.artistScore(key) } ?: 0.0
                     val relationDecay = 1.0 / (1.0 + rank * 0.08)
@@ -461,7 +461,7 @@ object SpotifyMixAlgorithms {
                 if (seedHits <= 0) return@mapNotNull null
                 val baseScore = candidate.contributionsBySeed.values.sum()
                 if (baseScore <= 0.0) return@mapNotNull null
-                val artistKeys = candidate.song.spotifyMixArtistKeys()
+                val artistKeys = candidate.song.metrofyMixArtistKeys()
                 val consensusMultiplier =
                     if (seedHits >= 2) {
                         1.0 + 0.60 * ln(seedHits.toDouble() + 0.5)
@@ -502,7 +502,7 @@ object SpotifyMixAlgorithms {
         val freshArtistCapacity =
             scoredCandidates
                 .filter { !it.isCore }
-                .groupBy { candidate -> candidate.song.spotifyMixArtistKeys().first() }
+                .groupBy { candidate -> candidate.song.metrofyMixArtistKeys().first() }
                 .values
                 .sumOf { candidatesForArtist -> minOf(candidatesForArtist.size, maxPerArtist) }
         val coreArtistCap = if (freshArtistCapacity >= limit) 1 else maxPerArtist
@@ -531,7 +531,7 @@ object SpotifyMixAlgorithms {
             var index = 0
             while (index < bucket.size) {
                 val candidate = bucket[index]
-                val artistKeys = candidate.song.spotifyMixArtistKeys()
+                val artistKeys = candidate.song.metrofyMixArtistKeys()
                 val cap = if (candidate.isCore) coreArtistCap else maxPerArtist
                 val exceedsCap = artistKeys.any { key -> (artistCounts[key] ?: 0) >= cap }
                 if (candidate.signature in selectedSignatures || exceedsCap) {
@@ -555,7 +555,7 @@ object SpotifyMixAlgorithms {
                 if (result.size >= limit) break
                 val bucket = buckets[(startOffset + step) % buckets.size]
                 val candidate = takeNextEligible(bucket) ?: continue
-                val artistKeys = candidate.song.spotifyMixArtistKeys()
+                val artistKeys = candidate.song.metrofyMixArtistKeys()
                 selectedSignatures += candidate.signature
                 artistKeys.forEach { key -> artistCounts[key] = (artistCounts[key] ?: 0) + 1 }
                 lastArtistKeys = artistKeys.toSet()
@@ -571,17 +571,17 @@ object SpotifyMixAlgorithms {
      * playlist mood affinity, weekend signals, and a day/period-rotated cluster fallback.
      */
     fun planDaylistV2(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         songsById: Map<String, SongItem>,
         relatedBySeedId: Map<String, List<SongItem>>,
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         limit: Int = MIX_DEFAULT_DAYLIST_LIMIT,
         nowMs: Long = 0L,
         dayOfWeek: Int = 0,
         isWeekend: Boolean = false,
-        clusters: List<List<SpotifyArtistScore>> = emptyList(),
+        clusters: List<List<ArtistScore>> = emptyList(),
         artistPmiCooccurrence: Map<Pair<String, String>, Double> = emptyMap(),
-        daylistVibeArtistScores: Map<SpotifyDaylistPeriod, Map<String, Double>> = emptyMap(),
+        daylistVibeArtistScores: Map<MetrofyDaylistPeriod, Map<String, Double>> = emptyMap(),
         weekendSongScores: Map<String, Double> = emptyMap(),
         weekendArtistScores: Map<String, Double> = emptyMap(),
         avoidSongIds: Set<String> = emptySet(),
@@ -591,7 +591,7 @@ object SpotifyMixAlgorithms {
         isNoiseTrack: (SongItem) -> Boolean = { false },
         trackSignature: (SongItem) -> String = { it.id },
         maxSongsPerArtist: Int = 2,
-    ): PlannedSpotifyMix? {
+    ): PlannedMetrofyMix? {
         if (limit <= 0) return null
         val maxPerArtist = maxSongsPerArtist.coerceAtLeast(1)
         val resolvedClusters =
@@ -687,7 +687,7 @@ object SpotifyMixAlgorithms {
 
         knownPool.forEach { song ->
             val signature = signatureOf(song)
-            val artistKeys = song.spotifyMixArtistKeys()
+            val artistKeys = song.metrofyMixArtistKeys()
             val direct = dailySignalScore(song, artistKeys)
             val fallback = fallbackScore(artistKeys)
             val profileScore = profile.songScore(song.id).coerceAtLeast(0.0)
@@ -731,7 +731,7 @@ object SpotifyMixAlgorithms {
             enforceArtistCap: Boolean = true,
         ): Boolean {
             if (scored.song.id in usedSongIds || scored.signature in usedSignatures) return false
-            val artistKeys = scored.song.spotifyMixArtistKeys()
+            val artistKeys = scored.song.metrofyMixArtistKeys()
             if (enforceArtistCap && artistKeys.any { key -> (artistCounts[key] ?: 0) >= maxPerArtist }) return false
             usedSongIds += scored.song.id
             usedSignatures += scored.signature
@@ -782,7 +782,7 @@ object SpotifyMixAlgorithms {
                 if (signature in effectiveKnownSignatures || signature in usedSignatures) {
                     return@forEachIndexed
                 }
-                val artistKeys = candidate.spotifyMixArtistKeys()
+                val artistKeys = candidate.metrofyMixArtistKeys()
                 val relationDecay = 1.0 / (1.0 + rank * 0.08)
                 val direct = dailySignalScore(candidate, artistKeys)
                 val fallback = fallbackScore(artistKeys)
@@ -803,7 +803,7 @@ object SpotifyMixAlgorithms {
             relatedAccumulators
                 .map { (signature, accumulator) ->
                     val song = accumulator.song
-                    val artistKeys = song.spotifyMixArtistKeys()
+                    val artistKeys = song.metrofyMixArtistKeys()
                     val baseScore = accumulator.contributionsBySeed.values.sum()
                     val score =
                         baseScore *
@@ -846,8 +846,8 @@ object SpotifyMixAlgorithms {
                 allowConsecutiveFallback = true,
             )
         if (songs.isEmpty()) return null
-        return PlannedSpotifyMix(
-            kind = SpotifyMixKind.DAYLIST,
+        return PlannedMetrofyMix(
+            kind = MetrofyMixKind.DAYLIST,
             index = 0,
             songs = songs,
             topArtistNames = mixTopArtistNames(songs),
@@ -891,7 +891,7 @@ object SpotifyMixAlgorithms {
             while (index < queue.size) {
                 val song = queue[index]
                 val signature = signatureOf(song)
-                val artistKeys = song.spotifyMixArtistKeys()
+                val artistKeys = song.metrofyMixArtistKeys()
                 val exceedsCap = artistKeys.any { key -> (artistCounts[key] ?: 0) >= artistCap }
                 if (signature in selectedSignatures || exceedsCap) {
                     queue.removeAt(index)
@@ -909,7 +909,7 @@ object SpotifyMixAlgorithms {
 
         fun addSong(song: SongItem) {
             val signature = signatureOf(song)
-            val artistKeys = song.spotifyMixArtistKeys()
+            val artistKeys = song.metrofyMixArtistKeys()
             selectedSignatures += signature
             artistKeys.forEach { key -> artistCounts[key] = (artistCounts[key] ?: 0) + 1 }
             lastArtistKeys = artistKeys.toSet()
@@ -945,7 +945,7 @@ object SpotifyMixAlgorithms {
     }
 }
 
-private fun SongItem.spotifyMixArtistKeys(): List<String> = artists.map(::spotifyArtistKey).distinct().ifEmpty { listOf("song:$id") }
+private fun SongItem.metrofyMixArtistKeys(): List<String> = artists.map(::tasteArtistKey).distinct().ifEmpty { listOf("song:$id") }
 
 private fun SongItem.isMixCandidate(): Boolean = id.isNotBlank() && !isPodcast && !isNonMusicalVideo
 
@@ -1014,17 +1014,17 @@ private fun fallbackClusterAffinity(
 }
 
 private fun resolveMixClusters(
-    profile: SpotifyTasteProfile,
-    clusters: List<List<SpotifyArtistScore>>,
+    profile: TasteProfile,
+    clusters: List<List<ArtistScore>>,
     artistPmiCooccurrence: Map<Pair<String, String>, Double>,
     maxMixes: Int = MIX_MAX_CLUSTERS,
-): List<List<SpotifyArtistScore>> {
+): List<List<ArtistScore>> {
     if (clusters.isNotEmpty()) return clusters
     val positiveArtists = profile.topArtists.filter { it.score > 0.0 }
     if (positiveArtists.isEmpty()) return emptyList()
     val mixCount = dailyMixCountFor(positiveArtists.size, maxMixes)
     val pool = positiveArtists.take((mixCount * 6).coerceAtLeast(6))
-    return SpotifyMixAlgorithms.clusterArtistsPmiKMedoids(
+    return MetrofyMixAlgorithms.clusterArtistsPmiKMedoids(
         artists = pool,
         mixCount = mixCount,
         artistPmiCooccurrence = artistPmiCooccurrence,
@@ -1064,7 +1064,7 @@ private fun weeklyRotationFactor(
 
 private fun weekdayFromEpochMs(timestampMs: Long): Int {
     if (timestampMs <= 0L) return 1
-    val epochDay = timestampMs / SPOTIFY_DAY_MS
+    val epochDay = timestampMs / METROFY_DAY_MS
     val mod = ((epochDay + 3L) % 7L + 7L) % 7L
     return mod.toInt() + 1
 }
@@ -1077,7 +1077,7 @@ private fun mixTopArtistNames(
     val counts = LinkedHashMap<String, Pair<String, Int>>()
     for (song in songs) {
         for (artist in song.artists) {
-            val key = spotifyArtistKey(artist)
+            val key = tasteArtistKey(artist)
             val name = artist.name.trim().takeIf(String::isNotBlank) ?: continue
             val existing = counts[key]
             counts[key] = name to ((existing?.second ?: 0) + 1)

@@ -57,6 +57,7 @@ import com.metrolist.shared.ui.menu.listenTogetherMenuAction
 import com.metrolist.shared.ui.menu.rememberDeleteUploadAction
 import com.metrolist.shared.ui.menu.songMediaMenuModel
 import com.metrolist.shared.ui.menu.tempoPitchMenuAction
+import com.metrolist.shared.ui.metrofy.MetrofySleepTimerSheet
 import com.metrolist.shared.ui.playback.LocalPlaybackController
 import com.metrolist.shared.ui.player.PlayerArtworkCrossfade
 import com.metrolist.shared.ui.player.PlayerPlatform
@@ -252,18 +253,33 @@ internal class MobilePlayerPlatform(
         if (playerSession != null && canUseSleepTimer) {
             PopupVisibility(visible = showSleepTimer) {
                 val timerState by playerSession.sleepTimerState.collectAsState()
-                SleepTimerDialog(
-                    state = timerState,
-                    onDismiss = {
-                        showSleepTimer = false
-                        onDismiss()
-                    },
-                    onStart = playerSession::startSleepTimer,
-                    onStopAfterCurrentSong = playerSession::stopAfterCurrentSong,
-                    onStopAtEndOfPlaylist = playerSession::stopAtEndOfPlaylist,
-                    onCancelTimer = playerSession::cancelSleepTimer,
-                )
+                if (Settings.shared.spotifyUiEnabled) {
+                    MetrofySleepTimerSheet(
+                        state = timerState,
+                        onDismiss = {
+                            showSleepTimer = false
+                            onDismiss()
+                        },
+                        onStart = playerSession::startSleepTimer,
+                        onStopAfterCurrentSong = playerSession::stopAfterCurrentSong,
+                        onStopAtEndOfPlaylist = playerSession::stopAtEndOfPlaylist,
+                        onCancelTimer = playerSession::cancelSleepTimer,
+                    )
+                } else {
+                    SleepTimerDialog(
+                        state = timerState,
+                        onDismiss = {
+                            showSleepTimer = false
+                            onDismiss()
+                        },
+                        onStart = playerSession::startSleepTimer,
+                        onStopAfterCurrentSong = playerSession::stopAfterCurrentSong,
+                        onStopAtEndOfPlaylist = playerSession::stopAtEndOfPlaylist,
+                        onCancelTimer = playerSession::cancelSleepTimer,
+                    )
+                }
             }
+            if (showSleepTimer && Settings.shared.spotifyUiEnabled) return
         }
         MediaMenuSheet(
             onDismiss = onDismiss,

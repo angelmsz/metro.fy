@@ -28,9 +28,9 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 
-const val SPOTIFY_RELEASE_RADAR_MAX_ARTISTS = 16
-const val SPOTIFY_RELEASE_RADAR_ARTIST_TIMEOUT_MS = 4_500L
-const val SPOTIFY_RELEASE_RADAR_CONCURRENCY = 4
+const val METROFY_RELEASE_RADAR_MAX_ARTISTS = 16
+const val METROFY_RELEASE_RADAR_ARTIST_TIMEOUT_MS = 4_500L
+const val METROFY_RELEASE_RADAR_CONCURRENCY = 4
 
 private const val RELEASE_RADAR_MAX_SINGLE_TRACKS = 2
 private const val RELEASE_RADAR_MAX_ALBUM_TRACKS = 3
@@ -72,7 +72,7 @@ private val NOISE_TITLE_PHRASES =
         "compilation",
     )
 
-data class SpotifyReleaseCandidate(
+data class MetrofyReleaseCandidate(
     val song: SongItem,
     val artistId: String,
     val releaseYear: Int?,
@@ -81,7 +81,7 @@ data class SpotifyReleaseCandidate(
     val trackOrderInRelease: Int,
 )
 
-data class SpotifyAlbumReleaseCandidate(
+data class MetrofyAlbumReleaseCandidate(
     val album: AlbumItem,
     val artistId: String,
     val releaseYear: Int?,
@@ -90,14 +90,14 @@ data class SpotifyAlbumReleaseCandidate(
     val isFromSimilarArtist: Boolean = false,
 )
 
-data class SpotifyArtistReleaseBundle(
-    val tracks: List<SpotifyReleaseCandidate> = emptyList(),
-    val albums: List<SpotifyAlbumReleaseCandidate> = emptyList(),
+data class MetrofyArtistReleaseBundle(
+    val tracks: List<MetrofyReleaseCandidate> = emptyList(),
+    val albums: List<MetrofyAlbumReleaseCandidate> = emptyList(),
     val similarArtistIds: List<String> = emptyList(),
 )
 
 private data class RankedAlbumRelease(
-    val candidate: SpotifyAlbumReleaseCandidate,
+    val candidate: MetrofyAlbumReleaseCandidate,
     val artistId: String,
     val tier: Int,
     val signature: String,
@@ -112,7 +112,7 @@ private data class RecentReleaseEntry(
 )
 
 private data class RankedRelease(
-    val candidate: SpotifyReleaseCandidate,
+    val candidate: MetrofyReleaseCandidate,
     val song: SongItem,
     val artistId: String,
     val signature: String,
@@ -126,7 +126,7 @@ private data class IndexedSong(
 
 private fun SongItem.isValidReleaseRadarSong(): Boolean = id.isNotBlank() && !isPodcast && !isNonMusicalVideo
 
-private fun SpotifyArtistReleaseBundle.hasContent(): Boolean = tracks.isNotEmpty() || albums.isNotEmpty() || similarArtistIds.isNotEmpty()
+private fun MetrofyArtistReleaseBundle.hasContent(): Boolean = tracks.isNotEmpty() || albums.isNotEmpty() || similarArtistIds.isNotEmpty()
 
 private fun String?.isCandidateArtistId(): Boolean = this != null && isNotBlank() && !startsWith("name:") && !startsWith("song:")
 
@@ -242,8 +242,8 @@ private fun trackPriorityComparator(albumTitle: String): Comparator<IndexedSong>
     }.thenBy { it.index }
 }
 
-private fun releaseCandidateComparator(): Comparator<SpotifyReleaseCandidate> =
-    compareByDescending<SpotifyReleaseCandidate> { it.isExplicitlyNew }
+private fun releaseCandidateComparator(): Comparator<MetrofyReleaseCandidate> =
+    compareByDescending<MetrofyReleaseCandidate> { it.isExplicitlyNew }
         .thenByDescending { it.releaseYear ?: Int.MIN_VALUE }
         .thenByDescending { it.isSingleOrEp }
         .thenBy { it.trackOrderInRelease }
@@ -254,9 +254,9 @@ suspend fun fetchArtistGenuineRecentReleaseBundle(
     currentYear: Int,
     repository: YouTubeRepository = GlobalYouTubeRepository.instance,
     isFromSimilarArtist: Boolean = false,
-): SpotifyArtistReleaseBundle {
-    if (!PlaybackNetworkStateStore.current.connected) return SpotifyArtistReleaseBundle()
-    if (channelId.isBlank()) return SpotifyArtistReleaseBundle()
+): MetrofyArtistReleaseBundle {
+    if (!PlaybackNetworkStateStore.current.connected) return MetrofyArtistReleaseBundle()
+    if (channelId.isBlank()) return MetrofyArtistReleaseBundle()
 
     val page =
         try {
@@ -264,9 +264,9 @@ suspend fun fetchArtistGenuineRecentReleaseBundle(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            return SpotifyArtistReleaseBundle()
+            return MetrofyArtistReleaseBundle()
         }
-    if (page.sections.isEmpty()) return SpotifyArtistReleaseBundle()
+    if (page.sections.isEmpty()) return MetrofyArtistReleaseBundle()
 
     val excludedSections =
         buildSet {
@@ -315,7 +315,7 @@ suspend fun fetchArtistGenuineRecentReleaseBundle(
         recentReleases
             .take(RELEASE_RADAR_MAX_ALBUMS_PER_ARTIST)
             .map { entry ->
-                SpotifyAlbumReleaseCandidate(
+                MetrofyAlbumReleaseCandidate(
                     album = entry.album,
                     artistId = channelId,
                     releaseYear = entry.year,
@@ -337,10 +337,10 @@ suspend fun fetchArtistGenuineRecentReleaseBundle(
             .toList()
 
     if (isFromSimilarArtist) {
-        return SpotifyArtistReleaseBundle(albums = albums, similarArtistIds = similarArtistIds)
+        return MetrofyArtistReleaseBundle(albums = albums, similarArtistIds = similarArtistIds)
     }
 
-    val candidates = mutableListOf<SpotifyReleaseCandidate>()
+    val candidates = mutableListOf<MetrofyReleaseCandidate>()
     selectRecentReleases(recentReleases, currentYear).forEach { entry ->
         val albumPage =
             try {
@@ -371,7 +371,7 @@ suspend fun fetchArtistGenuineRecentReleaseBundle(
         selectedSongs.forEach { indexed ->
             val song = indexed.song
             candidates +=
-                SpotifyReleaseCandidate(
+                MetrofyReleaseCandidate(
                     song = song,
                     artistId = channelId,
                     releaseYear = releaseYear ?: song.year,
@@ -383,7 +383,7 @@ suspend fun fetchArtistGenuineRecentReleaseBundle(
         }
     }
 
-    return SpotifyArtistReleaseBundle(
+    return MetrofyArtistReleaseBundle(
         tracks =
             candidates
                 .filter { it.song.isValidReleaseRadarSong() }
@@ -398,7 +398,7 @@ suspend fun fetchArtistGenuineRecentReleases(
     channelId: String,
     currentYear: Int,
     repository: YouTubeRepository = GlobalYouTubeRepository.instance,
-): List<SpotifyReleaseCandidate> =
+): List<MetrofyReleaseCandidate> =
     fetchArtistGenuineRecentReleaseBundle(
         channelId = channelId,
         currentYear = currentYear,
@@ -406,12 +406,12 @@ suspend fun fetchArtistGenuineRecentReleases(
     ).tracks
 
 private fun selectReleaseRadarArtistIds(
-    profile: SpotifyTasteProfile,
+    profile: TasteProfile,
     maxArtists: Int,
     nowMs: Long,
 ): List<String> {
     if (maxArtists <= 0) return emptyList()
-    val weekNumber = nowMs.coerceAtLeast(0L) / (7L * SPOTIFY_DAY_MS)
+    val weekNumber = nowMs.coerceAtLeast(0L) / (7L * METROFY_DAY_MS)
     val followedIds =
         profile.followedArtistIds
             .filter { it.isCandidateArtistId() }
@@ -464,19 +464,19 @@ private fun selectReleaseRadarArtistIds(
 }
 
 suspend fun loadReleaseRadarCandidatesParallel(
-    profile: SpotifyTasteProfile,
+    profile: TasteProfile,
     currentYear: Int = currentReleaseYear(),
-    releaseLoader: suspend (String, Int) -> List<SpotifyReleaseCandidate> = { channelId, year ->
+    releaseLoader: suspend (String, Int) -> List<MetrofyReleaseCandidate> = { channelId, year ->
         fetchArtistGenuineRecentReleases(channelId, year)
     },
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
-    maxArtists: Int = SPOTIFY_RELEASE_RADAR_MAX_ARTISTS,
-    timeoutMs: Long = SPOTIFY_RELEASE_RADAR_ARTIST_TIMEOUT_MS,
-): Map<String, List<SpotifyReleaseCandidate>> {
+    maxArtists: Int = METROFY_RELEASE_RADAR_MAX_ARTISTS,
+    timeoutMs: Long = METROFY_RELEASE_RADAR_ARTIST_TIMEOUT_MS,
+): Map<String, List<MetrofyReleaseCandidate>> {
     val artistIds = selectReleaseRadarArtistIds(profile, maxArtists, nowMs)
     if (artistIds.isEmpty()) return emptyMap()
 
-    val semaphore = Semaphore(SPOTIFY_RELEASE_RADAR_CONCURRENCY)
+    val semaphore = Semaphore(METROFY_RELEASE_RADAR_CONCURRENCY)
     val loaded =
         coroutineScope {
             artistIds
@@ -505,9 +505,9 @@ suspend fun loadReleaseRadarCandidatesParallel(
 }
 
 suspend fun loadReleaseBundlesParallel(
-    profile: SpotifyTasteProfile,
+    profile: TasteProfile,
     currentYear: Int = currentReleaseYear(),
-    bundleLoader: suspend (String, Int, Boolean) -> SpotifyArtistReleaseBundle = { artistId, year, isFromSimilar ->
+    bundleLoader: suspend (String, Int, Boolean) -> MetrofyArtistReleaseBundle = { artistId, year, isFromSimilar ->
         fetchArtistGenuineRecentReleaseBundle(
             channelId = artistId,
             currentYear = year,
@@ -515,18 +515,18 @@ suspend fun loadReleaseBundlesParallel(
         )
     },
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
-    maxArtists: Int = SPOTIFY_RELEASE_RADAR_MAX_ARTISTS,
-    timeoutMs: Long = SPOTIFY_RELEASE_RADAR_ARTIST_TIMEOUT_MS,
+    maxArtists: Int = METROFY_RELEASE_RADAR_MAX_ARTISTS,
+    timeoutMs: Long = METROFY_RELEASE_RADAR_ARTIST_TIMEOUT_MS,
     blockSnapshot: SongBlockSnapshot = BlockedContent.feedSnapshot(),
-): Map<String, SpotifyArtistReleaseBundle> {
+): Map<String, MetrofyArtistReleaseBundle> {
     val artistIds = selectReleaseRadarArtistIds(profile, maxArtists, nowMs)
     if (artistIds.isEmpty()) return emptyMap()
-    val semaphore = Semaphore(SPOTIFY_RELEASE_RADAR_CONCURRENCY)
+    val semaphore = Semaphore(METROFY_RELEASE_RADAR_CONCURRENCY)
 
     suspend fun loadBundles(
         ids: List<String>,
         isFromSimilarArtist: Boolean,
-    ): List<Pair<String, SpotifyArtistReleaseBundle>> =
+    ): List<Pair<String, MetrofyArtistReleaseBundle>> =
         coroutineScope {
             ids
                 .map { artistId ->
@@ -537,11 +537,11 @@ suspend fun loadReleaseBundlesParallel(
                                     withTimeoutOrNull(timeoutMs) {
                                         bundleLoader(artistId, currentYear, isFromSimilarArtist)
                                     }
-                                } ?: SpotifyArtistReleaseBundle()
+                                } ?: MetrofyArtistReleaseBundle()
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (_: Exception) {
-                                SpotifyArtistReleaseBundle()
+                                MetrofyArtistReleaseBundle()
                             }
                         artistId to bundle
                     }
@@ -549,7 +549,7 @@ suspend fun loadReleaseBundlesParallel(
         }
 
     val ownBundles = loadBundles(artistIds, isFromSimilarArtist = false)
-    val result = LinkedHashMap<String, SpotifyArtistReleaseBundle>()
+    val result = LinkedHashMap<String, MetrofyArtistReleaseBundle>()
     ownBundles.forEach { (artistId, bundle) ->
         if (bundle.hasContent()) result[artistId] = bundle
     }
@@ -585,8 +585,8 @@ suspend fun loadReleaseBundlesParallel(
 }
 
 fun rankPersonalizedNewReleases(
-    profile: SpotifyTasteProfile,
-    releasesByArtistId: Map<String, List<SpotifyAlbumReleaseCandidate>>,
+    profile: TasteProfile,
+    releasesByArtistId: Map<String, List<MetrofyAlbumReleaseCandidate>>,
     currentYear: Int,
     limit: Int = 14,
     maxReleasesPerArtist: Int = 2,
@@ -611,7 +611,7 @@ fun rankPersonalizedNewReleases(
                     .ifBlank {
                         album.artists
                             .firstOrNull()
-                            ?.let(::spotifyArtistKey)
+                            ?.let(::tasteArtistKey)
                             .orEmpty()
                     }
             if (artistId.isBlank()) continue
@@ -721,11 +721,11 @@ fun rankPersonalizedNewReleases(
 }
 
 fun rankReleaseRadarTracks(
-    profile: SpotifyTasteProfile,
-    releasesByArtistId: Map<String, List<SpotifyReleaseCandidate>>,
+    profile: TasteProfile,
+    releasesByArtistId: Map<String, List<MetrofyReleaseCandidate>>,
     knownSignatures: Set<String>,
     currentYear: Int,
-    limit: Int = SPOTIFY_RELEASE_RADAR_LIMIT,
+    limit: Int = METROFY_RELEASE_RADAR_LIMIT,
     maxSongsPerArtist: Int = 2,
     predicate: (SongItem) -> Boolean = { true },
 ): List<SongItem> {
@@ -748,7 +748,7 @@ fun rankReleaseRadarTracks(
                     .ifBlank {
                         song.artists
                             .firstOrNull()
-                            ?.let(::spotifyArtistKey)
+                            ?.let(::tasteArtistKey)
                             .orEmpty()
                     }
             if (artistId.isBlank()) continue
@@ -855,8 +855,8 @@ fun rankReleaseRadarTracks(
 fun fromSongListFallback(
     releasesByArtistId: Map<String, List<SongItem>>,
     currentYear: Int = currentReleaseYear(),
-): Map<String, List<SpotifyReleaseCandidate>> {
-    val result = LinkedHashMap<String, List<SpotifyReleaseCandidate>>()
+): Map<String, List<MetrofyReleaseCandidate>> {
+    val result = LinkedHashMap<String, List<MetrofyReleaseCandidate>>()
     releasesByArtistId.forEach { (artistKey, songs) ->
         val candidates =
             songs
@@ -865,10 +865,10 @@ fun fromSongListFallback(
                         artistKey.ifBlank {
                             song.artists
                                 .firstOrNull()
-                                ?.let(::spotifyArtistKey)
+                                ?.let(::tasteArtistKey)
                                 .orEmpty()
                         }
-                    SpotifyReleaseCandidate(
+                    MetrofyReleaseCandidate(
                         song = song,
                         artistId = candidateArtistId,
                         releaseYear = song.year ?: if (song.isNew) currentYear else null,
@@ -884,11 +884,11 @@ fun fromSongListFallback(
 }
 
 fun fromSongListFallback(
-    profile: SpotifyTasteProfile,
+    profile: TasteProfile,
     releasesByArtistId: Map<String, List<SongItem>>,
     currentYear: Int = currentReleaseYear(),
     relatedBySeedId: Map<String, List<SongItem>> = emptyMap(),
-    limit: Int = SPOTIFY_RELEASE_RADAR_LIMIT,
+    limit: Int = METROFY_RELEASE_RADAR_LIMIT,
     maxSongsPerArtist: Int = 2,
 ): List<SongItem> {
     val candidateMap = LinkedHashMap(fromSongListFallback(releasesByArtistId, currentYear))
@@ -902,12 +902,12 @@ fun fromSongListFallback(
                 if (song.id in profile.knownSongIds || song.id in profile.playedSongIds) continue
                 val matchingArtistId =
                     song.artists
-                        .map(::spotifyArtistKey)
+                        .map(::tasteArtistKey)
                         .firstOrNull { it in priorityArtistIds } ?: continue
                 val existing = candidateMap[matchingArtistId].orEmpty()
                 if (existing.any { it.song.id == song.id }) continue
                 val candidate =
-                    SpotifyReleaseCandidate(
+                    MetrofyReleaseCandidate(
                         song = song,
                         artistId = matchingArtistId,
                         releaseYear = song.year ?: if (song.isNew) currentYear else null,

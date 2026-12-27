@@ -87,7 +87,8 @@ import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.artworkMenuActions
 import com.metrolist.shared.ui.menu.onSecondaryClick
-import com.metrolist.shared.ui.metrofy.SpotifyPlaylistContent
+import com.metrolist.shared.ui.metrofy.CollectionDownloadState
+import com.metrolist.shared.ui.metrofy.MetrofyPlaylistContent
 import com.metrolist.shared.ui.navigation.AdaptivePanes
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.ContentMaxWidth
@@ -215,9 +216,11 @@ fun PlaylistContent(
     onShare: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onAddSong: (() -> Unit)? = null,
+    collectionDownloadState: CollectionDownloadState? = null,
+    onCollectionDownloadClick: (() -> Unit)? = null,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyPlaylistContent(
+        MetrofyPlaylistContent(
             playlist = playlist,
             songs = songs,
             artworkSongs = artworkSongs,
@@ -250,6 +253,8 @@ fun PlaylistContent(
             suggestions = suggestions,
             emptyContent = emptyContent,
             trackContainer = trackContainer,
+            downloadState = collectionDownloadState,
+            onDownloadClick = onCollectionDownloadClick,
         )
         return
     }

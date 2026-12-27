@@ -54,7 +54,7 @@ import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.components.rememberModalSheetState
 import com.metrolist.shared.ui.components.squareArtworkSlot
 import com.metrolist.shared.ui.icons.SongStatusIcons
-import com.metrolist.shared.ui.metrofy.SpotifyMediaMenuSheetContent
+import com.metrolist.shared.ui.metrofy.MetrofyMediaMenuSheetContent
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.utils.artistArtworkShape
 import org.jetbrains.compose.resources.stringResource
@@ -74,7 +74,7 @@ fun MediaMenuSheet(
 @Composable
 fun MediaMenuSheetContent(model: MediaMenuModel) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyMediaMenuSheetContent(model)
+        MetrofyMediaMenuSheetContent(model)
         return
     }
     ExpressiveMediaMenuHeader(

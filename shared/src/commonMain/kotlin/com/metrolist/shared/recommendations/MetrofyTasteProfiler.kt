@@ -15,16 +15,16 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlin.time.Instant
 
-internal const val SPOTIFY_DAY_MS = 24L * 60L * 60L * 1000L
+internal const val METROFY_DAY_MS = 24L * 60L * 60L * 1000L
 
-data class SpotifyTasteEvent(
+data class TasteEvent(
     val songId: String,
     val timestampMs: Long,
     val playTimeMs: Long,
     val playTimeKnown: Boolean = true,
 )
 
-data class SpotifyTasteTrack(
+data class TasteTrack(
     val song: SongItem,
     val liked: Boolean = false,
     val inLibrary: Boolean = false,
@@ -35,18 +35,18 @@ data class SpotifyTasteTrack(
     val inLibraryAtMs: Long? = null,
 )
 
-data class SpotifyFollowedArtist(
+data class FollowedArtist(
     val artistId: String,
     val name: String,
 )
 
-data class SpotifyArtistScore(
+data class ArtistScore(
     val artistId: String,
     val name: String,
     val score: Double,
 )
 
-data class SpotifyTasteProfile(
+data class TasteProfile(
     val songScores: Map<String, Double>,
     val repetitionScores: Map<String, Double>,
     val repeatRewindScores: Map<String, Double> = emptyMap(),
@@ -60,28 +60,28 @@ data class SpotifyTasteProfile(
     val playedSongIds: Set<String>,
     val followedArtistIds: Set<String>,
     val artistCooccurrence: Map<Pair<String, String>, Double>,
-    val daylistSongScores: Map<SpotifyDaylistPeriod, Map<String, Double>> = emptyMap(),
-    val daylistArtistScores: Map<SpotifyDaylistPeriod, Map<String, Double>> = emptyMap(),
+    val daylistSongScores: Map<MetrofyDaylistPeriod, Map<String, Double>> = emptyMap(),
+    val daylistArtistScores: Map<MetrofyDaylistPeriod, Map<String, Double>> = emptyMap(),
     val knownTrackSignatures: Set<String> = emptySet(),
     val skippedSongIds: Set<String> = emptySet(),
     val artistSkipRatio: Map<String, Double> = emptyMap(),
     val artistPmiCooccurrence: Map<Pair<String, String>, Double> = emptyMap(),
     val playlistMembershipCounts: Map<String, Int> = emptyMap(),
-    val daylistWeekendSongScores: Map<SpotifyDaylistPeriod, Map<String, Double>> = emptyMap(),
-    val daylistWeekendArtistScores: Map<SpotifyDaylistPeriod, Map<String, Double>> = emptyMap(),
-    val daylistPlaylistVibeArtistScores: Map<SpotifyDaylistPeriod, Map<String, Double>> = emptyMap(),
+    val daylistWeekendSongScores: Map<MetrofyDaylistPeriod, Map<String, Double>> = emptyMap(),
+    val daylistWeekendArtistScores: Map<MetrofyDaylistPeriod, Map<String, Double>> = emptyMap(),
+    val daylistPlaylistVibeArtistScores: Map<MetrofyDaylistPeriod, Map<String, Double>> = emptyMap(),
     val coreArtistIds: Set<String> = emptySet(),
     val songFreshnessTieBreaker: Map<String, Double> = emptyMap(),
 ) {
     val knownSongIds: Set<String>
         get() = likedSongIds + librarySongIds + playlistSongIds
 
-    val topArtists: List<SpotifyArtistScore>
+    val topArtists: List<ArtistScore>
         get() =
             artistScores.entries
                 .sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key })
                 .map { entry ->
-                    SpotifyArtistScore(
+                    ArtistScore(
                         artistId = entry.key,
                         name = artistNames[entry.key] ?: entry.key,
                         score = entry.value,
@@ -103,71 +103,70 @@ data class SpotifyTasteProfile(
     ): Double = artistPmiCooccurrence[cooccurrenceKey(firstArtistId, secondArtistId)] ?: 0.0
 
     fun daylistSongScore(
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         songId: String,
     ): Double = daylistSongScores[period]?.get(songId) ?: 0.0
 
     fun daylistArtistScore(
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         artistId: String,
     ): Double = daylistArtistScores[period]?.get(artistId) ?: 0.0
 
     fun daylistWeekendSongScore(
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         songId: String,
     ): Double = daylistWeekendSongScores[period]?.get(songId) ?: 0.0
 
     fun daylistWeekendArtistScore(
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         artistId: String,
     ): Double = daylistWeekendArtistScores[period]?.get(artistId) ?: 0.0
 
     fun daylistPlaylistVibeArtistScore(
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         artistId: String,
     ): Double = daylistPlaylistVibeArtistScores[period]?.get(artistId) ?: 0.0
 
     fun freshnessTieBreaker(songId: String): Double = songFreshnessTieBreaker[songId] ?: 0.0
 }
 
-internal fun spotifyArtistKey(artist: ArtistTiny): String =
-    artist.id?.takeIf(String::isNotBlank) ?: "name:${artist.name.trim().lowercase()}"
+internal fun tasteArtistKey(artist: ArtistTiny): String = artist.id?.takeIf(String::isNotBlank) ?: "name:${artist.name.trim().lowercase()}"
 
 internal fun cooccurrenceKey(
     first: String,
     second: String,
 ): Pair<String, String> = if (first <= second) first to second else second to first
 
-fun daylistPeriodForHour(hour: Int): SpotifyDaylistPeriod =
+fun daylistPeriodForHour(hour: Int): MetrofyDaylistPeriod =
     when (hour) {
-        in 5..11 -> SpotifyDaylistPeriod.MORNING
-        in 12..17 -> SpotifyDaylistPeriod.AFTERNOON
-        in 18..22 -> SpotifyDaylistPeriod.EVENING
-        else -> SpotifyDaylistPeriod.LATE_NIGHT
+        in 5..11 -> MetrofyDaylistPeriod.MORNING
+        in 12..17 -> MetrofyDaylistPeriod.AFTERNOON
+        in 18..22 -> MetrofyDaylistPeriod.EVENING
+        else -> MetrofyDaylistPeriod.LATE_NIGHT
     }
 
-fun spilloverDaylistPeriodForHour(hour: Int): SpotifyDaylistPeriod? =
+fun spilloverDaylistPeriodForHour(hour: Int): MetrofyDaylistPeriod? =
     when (hour) {
-        4 -> SpotifyDaylistPeriod.MORNING
-        5 -> SpotifyDaylistPeriod.LATE_NIGHT
-        11 -> SpotifyDaylistPeriod.AFTERNOON
-        12 -> SpotifyDaylistPeriod.MORNING
-        17 -> SpotifyDaylistPeriod.EVENING
-        18 -> SpotifyDaylistPeriod.AFTERNOON
-        22 -> SpotifyDaylistPeriod.LATE_NIGHT
-        23 -> SpotifyDaylistPeriod.EVENING
+        4 -> MetrofyDaylistPeriod.MORNING
+        5 -> MetrofyDaylistPeriod.LATE_NIGHT
+        11 -> MetrofyDaylistPeriod.AFTERNOON
+        12 -> MetrofyDaylistPeriod.MORNING
+        17 -> MetrofyDaylistPeriod.EVENING
+        18 -> MetrofyDaylistPeriod.AFTERNOON
+        22 -> MetrofyDaylistPeriod.LATE_NIGHT
+        23 -> MetrofyDaylistPeriod.EVENING
         else -> null
     }
 
 fun daylistPeriodForTimestamp(
     timestampMs: Long,
     timeZone: TimeZone = TimeZone.currentSystemDefault(),
-): SpotifyDaylistPeriod {
+): MetrofyDaylistPeriod {
     val hour = Instant.fromEpochMilliseconds(timestampMs).toLocalDateTime(timeZone).hour
     return daylistPeriodForHour(hour)
 }
 
-object SpotifyTasteProfiler {
+object TasteProfiler {
     const val RECENCY_HALF_LIFE_DAYS = 21.0
     const val RECENT_REPETITION_HALF_LIFE_DAYS = 14.0
     const val DAYLIST_HALF_LIFE_DAYS = 45.0
@@ -204,8 +203,8 @@ object SpotifyTasteProfiler {
     const val LIBRARY_RECENCY_TIE_BREAKER = 0.03
     const val DAYLIST_BOUNDARY_SPILLOVER = 0.25
 
-    private const val REPETITION_WINDOW_MS = REPETITION_WINDOW_DAYS * SPOTIFY_DAY_MS
-    private const val REPEAT_REWIND_SILENCE_MS = REPEAT_REWIND_SILENCE_DAYS * SPOTIFY_DAY_MS
+    private const val REPETITION_WINDOW_MS = REPETITION_WINDOW_DAYS * METROFY_DAY_MS
+    private const val REPEAT_REWIND_SILENCE_MS = REPEAT_REWIND_SILENCE_DAYS * METROFY_DAY_MS
     private const val SESSION_WINDOW_MS = 30L * 60L * 1000L
     private const val MAX_COOCCURRENCE_ARTISTS_PER_PLAYLIST = 40
     private const val MAX_CORE_ARTISTS = 24
@@ -232,20 +231,20 @@ object SpotifyTasteProfiler {
         halfLifeDays: Double = RECENCY_HALF_LIFE_DAYS,
     ): Double {
         if (ageMs <= 0L || halfLifeDays <= 0.0) return 1.0
-        val ageDays = ageMs.toDouble() / SPOTIFY_DAY_MS.toDouble()
+        val ageDays = ageMs.toDouble() / METROFY_DAY_MS.toDouble()
         return 0.5.pow(ageDays / halfLifeDays)
     }
 
     fun profile(
-        tracks: List<SpotifyTasteTrack>,
-        followedArtists: List<SpotifyFollowedArtist> = emptyList(),
-        events: List<SpotifyTasteEvent> = emptyList(),
+        tracks: List<TasteTrack>,
+        followedArtists: List<FollowedArtist> = emptyList(),
+        events: List<TasteEvent> = emptyList(),
         nowMs: Long,
         playlistSongGroups: Map<String, List<String>> = emptyMap(),
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
         playlistNamesById: Map<String, String> = emptyMap(),
-    ): SpotifyTasteProfile {
-        val trackById = LinkedHashMap<String, SpotifyTasteTrack>()
+    ): TasteProfile {
+        val trackById = LinkedHashMap<String, TasteTrack>()
         val artistKeysBySongId = HashMap<String, List<String>>()
         val artistNames = mutableMapOf<String, String>()
         tracks.forEach { track ->
@@ -255,7 +254,7 @@ object SpotifyTasteProfiler {
             artistKeysBySongId[songId] =
                 track.song.artists
                     .map { artist ->
-                        val key = spotifyArtistKey(artist)
+                        val key = tasteArtistKey(artist)
                         if (artist.name.isNotBlank()) artistNames.putIfAbsent(key, artist.name)
                         key
                     }.distinct()
@@ -283,13 +282,13 @@ object SpotifyTasteProfiler {
         val artistEventCounts = mutableMapOf<String, Int>()
         val artistSkipCounts = mutableMapOf<String, Int>()
         val daylistSongScores =
-            SpotifyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
+            MetrofyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
         val daylistArtistScores =
-            SpotifyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
+            MetrofyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
         val daylistWeekendSongScores =
-            SpotifyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
+            MetrofyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
         val daylistWeekendArtistScores =
-            SpotifyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
+            MetrofyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
         val positiveEventsBySong = mutableMapOf<String, MutableList<Long>>()
         val positiveTimeline = mutableListOf<Pair<Long, String>>()
 
@@ -382,7 +381,7 @@ object SpotifyTasteProfiler {
             for (index in 1 until timestamps.size) {
                 val gapMs = timestamps[index] - timestamps[index - 1]
                 val ageMs = (nowMs - timestamps[index]).coerceAtLeast(0L)
-                if (gapMs in 0L..SPOTIFY_DAY_MS) {
+                if (gapMs in 0L..METROFY_DAY_MS) {
                     val burst = REPETITION_BURST_BONUS * recencyDecay(ageMs, RECENCY_HALF_LIFE_DAYS)
                     eventScoreBySong[songId] = (eventScoreBySong[songId] ?: 0.0) + burst
                     if (ageMs <= REPETITION_WINDOW_MS) {
@@ -617,7 +616,7 @@ object SpotifyTasteProfiler {
         }
 
         val daylistPlaylistVibeArtistScores =
-            SpotifyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
+            MetrofyDaylistPeriod.entries.associateWith { mutableMapOf<String, Double>() }
         if (playlistNamesById.isNotEmpty()) {
             playlistSongGroups.forEach { (playlistId, songIds) ->
                 val playlistName = playlistNamesById[playlistId]?.takeIf(String::isNotBlank) ?: return@forEach
@@ -643,7 +642,7 @@ object SpotifyTasteProfiler {
             }
         }
 
-        return SpotifyTasteProfile(
+        return TasteProfile(
             songScores = songScores,
             repetitionScores = repetitionBySong,
             repeatRewindScores = repeatRewindScores,
@@ -672,7 +671,7 @@ object SpotifyTasteProfiler {
         )
     }
 
-    private fun librarySignalWeight(track: SpotifyTasteTrack): Double {
+    private fun librarySignalWeight(track: TasteTrack): Double {
         var weight = 0.0
         if (track.liked) weight += LIKED_SONG_WEIGHT
         if (track.inLibrary) weight += LIBRARY_SONG_WEIGHT

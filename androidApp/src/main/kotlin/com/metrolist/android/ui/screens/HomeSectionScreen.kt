@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -49,7 +50,10 @@ import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.isAvailableOffline
 import com.metrolist.shared.model.isVideoShelf
 import com.metrolist.shared.settings.BlockedContent
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.screens.BrowseContent
 import com.metrolist.shared.ui.screens.HomeShelfBuilder
 import com.metrolist.shared.ui.screens.homeContentText
@@ -197,31 +201,71 @@ internal fun HomeSectionActions(
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
 ) {
+    val spotifyUi = Settings.shared.spotifyUiEnabled
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
-                onClick = onPlayAll,
-                modifier = Modifier.weight(1f).tvFocusHighlight(),
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Icon(MetrolistIcons.Default.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(Res.string.play))
-            }
-            FilledTonalButton(
-                onClick = onShuffle,
-                modifier = Modifier.weight(1f).tvFocusHighlight(),
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Icon(MetrolistIcons.Rounded.Shuffle, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(Res.string.shuffle))
+            if (spotifyUi) {
+                Button(
+                    onClick = onPlayAll,
+                    modifier = Modifier.weight(1f).tvFocusHighlight(),
+                    shape = CircleShape,
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = MetrofyColors.Accent,
+                            contentColor = MetrofyColors.OnAccent,
+                        ),
+                ) {
+                    Icon(MetrofyIcons.Play, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(Res.string.play))
+                }
+                Button(
+                    onClick = onShuffle,
+                    modifier = Modifier.weight(1f).tvFocusHighlight(),
+                    shape = CircleShape,
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = MetrofyColors.Elevated,
+                            contentColor = MetrofyColors.TextPrimary,
+                        ),
+                ) {
+                    Icon(MetrofyIcons.Shuffle, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(Res.string.shuffle))
+                }
+            } else {
+                Button(
+                    onClick = onPlayAll,
+                    modifier = Modifier.weight(1f).tvFocusHighlight(),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Icon(MetrolistIcons.Default.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(Res.string.play))
+                }
+                FilledTonalButton(
+                    onClick = onShuffle,
+                    modifier = Modifier.weight(1f).tvFocusHighlight(),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Icon(MetrolistIcons.Rounded.Shuffle, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(Res.string.shuffle))
+                }
             }
         }
 
-        HorizontalDivider(Modifier.padding(top = 18.dp))
+        if (spotifyUi) {
+            HorizontalDivider(
+                modifier = Modifier.padding(top = 18.dp),
+                thickness = 0.5.dp,
+                color = MetrofyColors.Divider,
+            )
+        } else {
+            HorizontalDivider(Modifier.padding(top = 18.dp))
+        }
     }
 }

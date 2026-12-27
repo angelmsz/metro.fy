@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,14 +41,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.MediaMenuModel
 
 @Composable
-fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
+fun MetrofyMediaMenuSheetContent(model: MediaMenuModel) {
     val (leadingActions, actionGroups) = orderedMenuSections(model)
 
     BoxWithConstraints(
@@ -55,7 +55,7 @@ fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                .background(SpotifyColors.SheetBackground),
+                .background(MetrofyColors.SheetBackground),
     ) {
         // Modal sheets already scroll through MenuSheetColumn; scroll here when mounted with bounded height.
         val scrollModifier =
@@ -71,7 +71,7 @@ fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (!model.thumbnail.isNullOrBlank()) {
-                    SpotifyArtwork(
+                    MetrofyArtwork(
                         url = model.thumbnail,
                         modifier = Modifier.size(48.dp),
                         shape = if (model.artistId != null) CircleShape else RoundedCornerShape(4.dp),
@@ -81,13 +81,13 @@ fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
                         modifier =
                             Modifier
                                 .size(48.dp)
-                                .background(SpotifyColors.Elevated, RoundedCornerShape(4.dp)),
+                                .background(MetrofyColors.Elevated, RoundedCornerShape(4.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = model.fallbackIcon ?: MetrofyIcons.PlaylistNote,
                             contentDescription = null,
-                            tint = SpotifyColors.TextSecondary,
+                            tint = MetrofyColors.TextSecondary,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -96,7 +96,7 @@ fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = model.title,
-                        color = SpotifyColors.TextPrimary,
+                        color = MetrofyColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -108,12 +108,12 @@ fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             if (model.isExplicit) {
-                                SpotifyExplicitBadge()
+                                MetrofyExplicitBadge()
                             }
                             if (!model.subtitle.isNullOrBlank()) {
                                 Text(
                                     text = model.subtitle,
-                                    color = SpotifyColors.TextSecondary,
+                                    color = MetrofyColors.TextSecondary,
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -126,7 +126,7 @@ fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
             if (!model.description.isNullOrBlank()) {
                 Text(
                     text = model.description,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 13.sp,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
@@ -136,19 +136,19 @@ fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
             HorizontalDivider(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 thickness = 0.5.dp,
-                color = SpotifyColors.Divider,
+                color = MetrofyColors.Divider,
             )
             leadingActions.forEach { action ->
-                SpotifyMenuActionRow(action)
+                MetrofyMenuActionRow(action)
             }
             actionGroups.forEach { group ->
                 HorizontalDivider(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     thickness = 0.5.dp,
-                    color = SpotifyColors.Divider,
+                    color = MetrofyColors.Divider,
                 )
                 group.forEach { action ->
-                    SpotifyMenuActionRow(action)
+                    MetrofyMenuActionRow(action)
                 }
             }
             Spacer(Modifier.navigationBarsPadding().height(24.dp))
@@ -156,7 +156,7 @@ fun SpotifyMediaMenuSheetContent(model: MediaMenuModel) {
     }
 }
 
-private enum class SpotifyMenuActionKind {
+private enum class MetrofyMenuActionKind {
     Share,
     AddToPlaylist,
     Other,
@@ -181,13 +181,13 @@ private fun orderedMenuSections(model: MediaMenuModel): Pair<List<PlayerMenuActi
 }
 
 // Match by singleton identity instead of localized labels or icon names.
-private fun menuActionKind(action: PlayerMenuAction): SpotifyMenuActionKind {
+private fun menuActionKind(action: PlayerMenuAction): MetrofyMenuActionKind {
     val icon = action.icon
     return when {
         icon === MetrolistIcons.Outlined.Share ||
             icon === MetrolistIcons.Filled.Share ||
             icon === MetrofyIcons.Share -> {
-            SpotifyMenuActionKind.Share
+            MetrofyMenuActionKind.Share
         }
 
         icon === MetrolistIcons.AutoMirrored.Outlined.PlaylistAdd ||
@@ -195,24 +195,24 @@ private fun menuActionKind(action: PlayerMenuAction): SpotifyMenuActionKind {
             icon === MetrofyIcons.AddCircleOutline ||
             icon === MetrofyIcons.CreatePlus ||
             icon === MetrofyIcons.AddToQueue -> {
-            SpotifyMenuActionKind.AddToPlaylist
+            MetrofyMenuActionKind.AddToPlaylist
         }
 
         else -> {
-            SpotifyMenuActionKind.Other
+            MetrofyMenuActionKind.Other
         }
     }
 }
 
-private fun menuActionRank(kind: SpotifyMenuActionKind): Int =
+private fun menuActionRank(kind: MetrofyMenuActionKind): Int =
     when (kind) {
-        SpotifyMenuActionKind.Share -> 0
-        SpotifyMenuActionKind.AddToPlaylist -> 1
-        SpotifyMenuActionKind.Other -> 2
+        MetrofyMenuActionKind.Share -> 0
+        MetrofyMenuActionKind.AddToPlaylist -> 1
+        MetrofyMenuActionKind.Other -> 2
     }
 
 @Composable
-private fun SpotifyMenuActionRow(action: PlayerMenuAction) {
+private fun MetrofyMenuActionRow(action: PlayerMenuAction) {
     val contentAlpha = if (action.enabled) 1f else 0.4f
     Row(
         modifier =
@@ -234,13 +234,18 @@ private fun SpotifyMenuActionRow(action: PlayerMenuAction) {
     ) {
         if (action.isLoading) {
             Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                ContainedLoadingIndicator(Modifier.size(18.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = MetrofyColors.Accent,
+                    trackColor = MetrofyColors.TextSecondary.copy(alpha = 0.25f),
+                    strokeWidth = 2.dp,
+                )
             }
         } else {
             Icon(
                 imageVector = action.icon,
                 contentDescription = null,
-                tint = if (action.selected == true) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                tint = if (action.selected == true) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -248,7 +253,7 @@ private fun SpotifyMenuActionRow(action: PlayerMenuAction) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = action.title,
-                color = if (action.selected == true) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                color = if (action.selected == true) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = if (action.prominent || action.selected == true) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
@@ -257,19 +262,19 @@ private fun SpotifyMenuActionRow(action: PlayerMenuAction) {
             if (!action.description.isNullOrBlank()) {
                 Text(
                     text = action.description,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 12.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        if (action.selected == true) {
+        if (action.selected == true && action.icon !== MetrofyIcons.DownloadedCircleFilled) {
             Spacer(Modifier.width(12.dp))
             Icon(
                 imageVector = MetrofyIcons.CheckMark,
                 contentDescription = null,
-                tint = SpotifyColors.Accent,
+                tint = MetrofyColors.Accent,
                 modifier = Modifier.size(20.dp),
             )
         }

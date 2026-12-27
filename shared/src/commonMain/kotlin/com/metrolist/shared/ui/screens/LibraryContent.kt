@@ -148,7 +148,7 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.SongStatusIcons
 import com.metrolist.shared.ui.menu.ExpressiveSelectionMenu
 import com.metrolist.shared.ui.menu.trackPressPosition
-import com.metrolist.shared.ui.metrofy.SpotifyLibraryContent
+import com.metrolist.shared.ui.metrofy.MetrofyLibraryContent
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.LocalRootContentActive
 import com.metrolist.shared.ui.navigation.LocalUseDesktopUi
@@ -288,10 +288,11 @@ fun LibraryContent(
     downloadedCollectionSongIds: Map<String, List<String>> = emptyMap(),
     onCreatePlaylist: (() -> Unit)? = null,
     onImportFromSpotify: (() -> Unit)? = null,
+    onImportOtherPlatforms: (() -> Unit)? = null,
     onProfileClick: (() -> Unit)? = null,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyLibraryContent(
+        MetrofyLibraryContent(
             text = text,
             items = items,
             autoPlaylists = autoPlaylists,
@@ -322,6 +323,7 @@ fun LibraryContent(
             downloadedAlbums = downloadedAlbums,
             onCreatePlaylist = onCreatePlaylist,
             onImportFromSpotify = onImportFromSpotify,
+            onImportOtherPlatforms = onImportOtherPlatforms,
             onProfileClick = onProfileClick,
         )
         return

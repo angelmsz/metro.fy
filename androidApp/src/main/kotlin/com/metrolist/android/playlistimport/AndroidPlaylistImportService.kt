@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.metrolist.android.App
 import com.metrolist.android.R
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.entities.PlaylistEntity
@@ -38,12 +39,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.GlobalContext
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
@@ -136,6 +140,7 @@ object AndroidPlaylistImportTransfer {
         playlistTitle: String,
         source: String,
         completed: ((T) -> ImportProgressState.Completed)? = null,
+        replaceRetainedResult: Boolean = false,
         block: suspend ((ImportProgressState) -> Unit) -> T,
     ): Result<T> {
         val request =
@@ -145,6 +150,7 @@ object AndroidPlaylistImportTransfer {
                 source = source,
                 preparationType = null,
                 completed = completed,
+                replaceRetainedResult = replaceRetainedResult,
                 block = block,
             ).getOrElse { return Result.failure(it) }
         startService(context, request)
@@ -220,6 +226,7 @@ object AndroidPlaylistImportTransfer {
             playlistTitle = snapshot.playlistTitle,
             source = snapshot.source,
             completed = { it },
+            replaceRetainedResult = true,
         ) { update ->
             UnifiedPlaylistImporter
                 .executeImport(
@@ -672,24 +679,31 @@ class AndroidPlaylistImportService : Service() {
                 stopSelfResult(startId)
                 return START_NOT_STICKY
             }
-            val pendingId =
-                intent.getStringExtra(AndroidPlaylistImportTransfer.EXTRA_PENDING_IMPORT_ID)?.takeIf(String::isNotBlank)
-            val snapshot =
-                if (pendingId != null) {
-                    PendingImportStore.get(pendingId)
-                } else {
-                    PendingImportStore.list().firstOrNull()
-                }
-            val database = GlobalContext.getOrNull()?.get<MusicDatabase>()
-            if (snapshot == null || database == null || !resumeInProgress.compareAndSet(false, true)) {
-                if (!AndroidPlaylistImportTransfer.isRunning() && runningJob?.isActive != true) {
-                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                    stopSelfResult(startId)
-                }
+            if (!resumeInProgress.compareAndSet(false, true)) {
                 return START_NOT_STICKY
             }
+            val pendingId =
+                intent.getStringExtra(AndroidPlaylistImportTransfer.EXTRA_PENDING_IMPORT_ID)?.takeIf(String::isNotBlank)
             serviceScope.launch {
                 try {
+                    withTimeoutOrNull(10_000L) {
+                        (application as? App)?.startup?.await()
+                    }
+                    val snapshot =
+                        if (pendingId != null) {
+                            PendingImportStore.get(pendingId)
+                        } else {
+                            PendingImportStore.list().firstOrNull()
+                        }
+                    val database = GlobalContext.getOrNull()?.get<MusicDatabase>()
+                    if (snapshot == null || database == null) {
+                        AndroidPlaylistImportNotifier.showResumeFailed(
+                            this@AndroidPlaylistImportService,
+                            null,
+                            this@AndroidPlaylistImportService.getString(R.string.import_resume_failed),
+                        )
+                        return@launch
+                    }
                     val result =
                         AndroidPlaylistImportTransfer.resumePending(
                             applicationContext,
@@ -698,12 +712,27 @@ class AndroidPlaylistImportService : Service() {
                             snapshot,
                         )
                     if (result.isFailure) {
-                        Timber.w(result.exceptionOrNull(), "Notification resume failed")
+                        val error = result.exceptionOrNull()
+                        if (error !is CancellationException) {
+                            Timber.w(error, "Notification resume failed")
+                            AndroidPlaylistImportNotifier.showResumeFailed(
+                                this@AndroidPlaylistImportService,
+                                snapshot.playlistTitle,
+                                error?.message?.takeIf(String::isNotBlank)
+                                    ?: this@AndroidPlaylistImportService.getString(R.string.import_resume_failed),
+                            )
+                        }
                     }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
                     Timber.w(error, "Notification resume threw")
+                    AndroidPlaylistImportNotifier.showResumeFailed(
+                        this@AndroidPlaylistImportService,
+                        null,
+                        error.message?.takeIf(String::isNotBlank)
+                            ?: this@AndroidPlaylistImportService.getString(R.string.import_resume_failed),
+                    )
                 } finally {
                     resumeInProgress.set(false)
                     if (runningJob?.isActive != true && !AndroidPlaylistImportTransfer.isRunning()) {
@@ -786,6 +815,7 @@ class AndroidPlaylistImportService : Service() {
         val job =
             serviceScope.launch(start = CoroutineStart.LAZY) {
                 acquireImportLocks()
+                var cooldownTickerJob: Job? = null
                 try {
                     val outcome =
                         try {
@@ -793,11 +823,26 @@ class AndroidPlaylistImportService : Service() {
                                 request.work { state ->
                                     PlaylistImportStatusManager.updateProgress(request.statusId, state)
                                     showProgress(request, state)
+                                    if (state is ImportProgressState.CoolingDown) {
+                                        cooldownTickerJob?.cancel()
+                                        cooldownTickerJob =
+                                            serviceScope.launch {
+                                                while (isActive && System.currentTimeMillis() < state.resumeAtEpochMs) {
+                                                    delay(1_000.milliseconds)
+                                                    showProgress(request, state)
+                                                }
+                                            }
+                                    } else {
+                                        cooldownTickerJob?.cancel()
+                                        cooldownTickerJob = null
+                                    }
                                 }
                             }
                         } catch (_: TimeoutCancellationException) {
                             throw ImportTimeoutException()
                         }
+                    cooldownTickerJob?.cancel()
+                    cooldownTickerJob = null
                     outcome.completed?.let { completed ->
                         if (completed.pendingTracks.isNotEmpty()) {
                             val paused =
@@ -850,6 +895,8 @@ class AndroidPlaylistImportService : Service() {
                 } catch (error: Throwable) {
                     failRequest(request, error)
                 } finally {
+                    cooldownTickerJob?.cancel()
+                    cooldownTickerJob = null
                     releaseImportLocks()
                 }
             }

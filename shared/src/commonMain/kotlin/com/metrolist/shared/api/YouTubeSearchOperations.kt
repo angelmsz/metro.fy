@@ -32,6 +32,8 @@ import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.filterEpisodeSearchResults
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
+import com.metrolist.shared.playlistimport.ImportHttpException
+import com.metrolist.shared.playlistimport.buildImportHttpException
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SongBlockSnapshot
@@ -39,8 +41,10 @@ import com.metrolist.shared.ui.toYouTubeRequestError
 import com.metrolist.shared.utils.Logger
 import io.ktor.client.request.get
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.cancel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -60,6 +64,38 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Duration.Companion.milliseconds
+
+private suspend fun HttpResponse.requireImportSearchResponse() {
+    val contentType = headers[HttpHeaders.ContentType]
+    if (!status.isSuccess() || contentType?.contains("text/html", ignoreCase = true) == true) {
+        runCatching { bodyAsChannel().cancel(null) }
+        throw buildImportHttpException(
+            prefix = "Search failed with",
+            statusCode = status.value,
+            retryAfterHeader = headers[HttpHeaders.RetryAfter],
+            contentType = contentType,
+            location = headers[HttpHeaders.Location],
+            contentLength = headers[HttpHeaders.ContentLength]?.toLongOrNull(),
+        )
+    }
+}
+
+private suspend inline fun <reified T> HttpResponse.bodyLimitedForImport(prefix: String): T =
+    try {
+        bodyLimited<T>(FEED_RESPONSE_LIMIT)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        throw buildImportHttpException(
+            prefix = prefix,
+            statusCode = status.value,
+            retryAfterHeader = headers[HttpHeaders.RetryAfter],
+            contentType = headers[HttpHeaders.ContentType],
+            location = headers[HttpHeaders.Location],
+            contentLength = headers[HttpHeaders.ContentLength]?.toLongOrNull(),
+            cause = e,
+        )
+    }
 
 internal class YouTubeSearchOperations(
     private val innerTube: InnerTube,
@@ -848,23 +884,18 @@ internal class YouTubeSearchOperations(
         return merged.values.toList()
     }
 
-    private fun failedSearchMessage(
-        status: Int,
-        response: HttpResponse,
-    ): String {
-        val redirectHint =
-            if (status in 300..399 && response.headers[HttpHeaders.Location]?.contains("sorry", ignoreCase = true) == true) {
-                " (sorry redirect)"
-            } else {
-                ""
-            }
-        return "Search failed with HTTP $status$redirectHint"
-    }
-
     private fun throwIfApiError(response: JsonObject) {
         val error = response["error"] as? JsonObject ?: return
         val code = error["code"]?.jsonPrimitive?.contentOrNull
         val message = error["message"]?.jsonPrimitive?.contentOrNull
+        val codeInt = code?.toIntOrNull()
+        if (codeInt != null) {
+            throw ImportHttpException(
+                statusCode = codeInt,
+                isBlockResponse = codeInt in setOf(403, 429),
+                message = "Search API error HTTP $codeInt: ${message ?: "error"}",
+            )
+        }
         throw IllegalStateException("Search API error HTTP ${code ?: "unknown"}: ${message ?: "error"}")
     }
 
@@ -881,10 +912,9 @@ internal class YouTubeSearchOperations(
                         query = query,
                         params = filter.value,
                         setLogin = false,
-                    ).also {
-                        check(it.status.isSuccess()) { failedSearchMessage(it.status.value, it) }
-                    }
-            val response = httpResponse.bodyLimited<JsonObject>(FEED_RESPONSE_LIMIT)
+                    )
+            httpResponse.requireImportSearchResponse()
+            val response = httpResponse.bodyLimitedForImport<JsonObject>("Search body failed with")
             throwIfApiError(response)
             parseSearchFiltered(response, filter).items
         }
@@ -901,10 +931,9 @@ internal class YouTubeSearchOperations(
                         query = query,
                         params = null,
                         setLogin = false,
-                    ).also {
-                        check(it.status.isSuccess()) { failedSearchMessage(it.status.value, it) }
-                    }
-            val response = httpResponse.bodyLimited<JsonObject>(FEED_RESPONSE_LIMIT)
+                    )
+            httpResponse.requireImportSearchResponse()
+            val response = httpResponse.bodyLimitedForImport<JsonObject>("Search body failed with")
             throwIfApiError(response)
             parseSearchUnfilteredForImport(response)
         }

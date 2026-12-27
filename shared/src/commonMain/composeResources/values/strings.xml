@@ -144,6 +144,22 @@
     <string name="remove_from_library">Remove from library</string>
     <!-- Translators: Imperative action that downloads media for offline playback. -->
     <string name="action_download">Download</string>
+    <string name="download_cancel_action">Cancel download</string>
+    <string name="download_cancel_all_title">Cancel downloads?</string>
+    <string name="download_cancel_all_message">%1$d of %2$d songs downloaded. Already downloaded songs will stay on this device.</string>
+    <string name="download_keep_downloading">Keep downloading</string>
+    <string name="download_resume_action">Resume download</string>
+    <string name="download_paused_title">Downloads paused</string>
+    <string name="download_paused_message">%1$d of %2$d songs downloaded. Resume to download the rest.</string>
+    <string name="download_retry_action">Retry download</string>
+    <string name="download_failed_title">Some downloads failed</string>
+    <string name="download_failed_message">%1$d of %2$d songs failed to download.</string>
+    <string name="download_cancelled">Download cancelled</string>
+    <string name="download_partial_description">Download remaining songs (%1$d of %2$d downloaded)</string>
+    <string name="download_progress_description">Downloading %1$d of %2$d songs</string>
+    <string name="download_paused_description">Downloads paused (%1$d of %2$d downloaded)</string>
+    <string name="download_failed_description">Download failed (%1$d of %2$d failed)</string>
+    <string name="download_remove_collection_description">Remove downloaded songs</string>
     <!-- Translators: Heading for notification in the downloads. -->
     <string name="download_notification_title">Downloading songs</string>
     <!-- Translators: Label for notification paused in the downloads. -->
@@ -2291,7 +2307,7 @@
     <!-- Translators: Label for country poland; retained for translation compatibility but not currently referenced by app code. -->
     <!-- Translators: Label for report android version in the crash reporting. %1$s is the Android version; %2$d is the Android SDK level. -->
     <!-- Translators: Label for report app version in the crash reporting. %1$s is the app version name; %2$d is the app version code. -->
-    <string name="crash_report_app_version" translatable="false">App version: %1$s (%2$d)</string>
+    <string name="crash_report_app_version">App version: %1$s (%2$d)</string>
     <!-- Translators: Label for report device in the crash reporting. %1$s is the device model. -->
     <!-- Translators: Label for report manufacturer in the crash reporting. %1$s is the device manufacturer. -->
     <!-- Translators: Label for report stacktrace in the crash reporting. -->
@@ -3548,18 +3564,18 @@
 
     <!-- Crash Handler -->
     <!-- Translators: Heading for crash in the crash reporting. -->
-    <string name="crash_title" translatable="false">Metro.fy crashed</string>
+    <string name="crash_title">Metro.fy crashed</string>
     <!-- Translators: Supporting text beneath the crash option in the crash reporting. -->
-    <string name="crash_description" translatable="false">Restart to keep listening. To help us fix this, share the log or its link, not a screenshot.</string>
+    <string name="crash_description">Restart to keep listening. To help us fix this, share the log or its link, not a screenshot.</string>
     <!-- Translators: Imperative action label for share logs in the crash reporting. -->
-    <string name="crash_share_logs" translatable="false">Share log</string>
+    <string name="crash_share_logs">Share log</string>
     <!-- Translators: Heading for share in the crash reporting. -->
-    <string name="crash_share_title" translatable="false">Share crash report</string>
+    <string name="crash_share_title">Share crash report</string>
     <!-- Translators: Label for report subject in the crash reporting. -->
-    <string name="crash_report_subject" translatable="false">Metro.fy crash report</string>
+    <string name="crash_report_subject">Metro.fy crash report</string>
     <string name="crash_report_log_copied">Crash log copied. Paste it into &quot;Logs&quot;.</string>
     <!-- Translators: Label for no log in the crash reporting. -->
-    <string name="crash_no_log" translatable="false">No crash log available</string>
+    <string name="crash_no_log">No crash log available</string>
 
     <!-- Translators: Imperative action label for play all in the Home screen. -->
 
@@ -3649,6 +3665,20 @@
     <string name="onboarding_begin_setup">Begin setup</string>
     <!-- Translators: Label for migrate library in the onboarding. -->
     <string name="onboarding_migrate_library">Migrate my library</string>
+    <!-- Translators: Heading for the import option in the onboarding. -->
+    <string name="onboarding_import_title">Bring your Spotify playlists?</string>
+    <!-- Translators: Supporting text beneath the import option in the onboarding. -->
+    <string name="onboarding_import_description">Import your Spotify playlists in minutes, or bring playlists from other platforms or a Metrolist backup.</string>
+    <!-- Translators: Label for importing from Spotify in the onboarding. -->
+    <string name="onboarding_import_spotify">Import from Spotify</string>
+    <!-- Translators: Label for importing from other platforms or a Metrolist backup in the onboarding. -->
+    <string name="onboarding_import_other_platforms">Other platforms or Metrolist</string>
+    <!-- Translators: Label for skipping import in the onboarding. -->
+    <string name="onboarding_import_not_now">Not now</string>
+    <!-- Translators: Hint about importing later in the onboarding. -->
+    <string name="onboarding_import_hint">You can also import anytime later from Library or Settings.</string>
+    <!-- Translators: Supporting text for importing playlists in an empty library. -->
+    <string name="library_empty_import_description">Bring your playlists from Spotify, other platforms, or a Metrolist backup.</string>
     <!-- Translators: Label for finish setup; retained for translation compatibility but not currently referenced by app code. -->
     <!-- Translators: Message explaining notification denied; retained for translation compatibility but not currently referenced by app code. -->
     <!-- Translators: Message explaining sentry opt in in the onboarding. -->
@@ -5646,12 +5676,12 @@
     <!-- Translators: Imperative action label for marking a podcast episode as unplayed. -->
     <string name="mark_as_unplayed">Mark as unplayed</string>
     <string name="lastfm_service_error">Last.fm sign-in is unavailable. Please try again later.</string>
-    <string name="crash_logs" translatable="false">Crash logs</string>
-    <string name="crash_restart" translatable="false">Restart</string>
+    <string name="crash_logs">Crash logs</string>
+    <string name="crash_restart">Restart</string>
     <string name="database_downgrade" translatable="false">Database downgrades are never supported because they would cause data loss. Install the newer version of Metro.fy again.</string>
-    <string name="crash_imminent_title" translatable="false">Metro.fy is about to crash</string>
-    <string name="crash_imminent_message" translatable="false">The crash log is saved. Reload now, or let it crash to read the log.</string>
-    <string name="crash_let_it_crash" translatable="false">Let it crash</string>
+    <string name="crash_imminent_title">Metro.fy is about to crash</string>
+    <string name="crash_imminent_message">The crash log is saved. Reload now, or let it crash to read the log.</string>
+    <string name="crash_let_it_crash">Let it crash</string>
     <string name="chip_content_description">%1$s, chip</string>
     <string name="global_lyrics_offset">Global lyrics offset</string>
     <string name="global_lyrics_offset_description">This offset applies to all songs in addition to each song's adjustment. Positive values show lyrics earlier. Negative values show them later.</string>
@@ -5729,69 +5759,69 @@
     <string name="keep_paused_on_song_change_description">Stay paused when skipping or selecting another song on this device</string>
     <string name="play_alongside_other_apps">Play alongside other apps</string>
     <string name="play_alongside_other_apps_description">Keep music playing when other apps play audio or use the microphone. Metro.fy won't request audio focus except in cars, which need it to play sound.</string>
-    <string name="crash_action_download" translatable="false">Download</string>
-    <string name="crash_back" translatable="false">Back</string>
-    <string name="crash_cancel" translatable="false">Cancel</string>
-    <string name="crash_clear" translatable="false">Delete crash logs</string>
-    <string name="crash_close" translatable="false">Close</string>
-    <string name="crash_copy_logs" translatable="false">Copy log</string>
-    <string name="crash_screenshot_title" translatable="false">Share the crash report</string>
-    <string name="crash_screenshot_description" translatable="false">Screenshots do not include the details needed to fix a crash. Share the report link or crash log instead.</string>
-    <string name="crash_screenshot_hint" translatable="false">Share the report link or log, not a screenshot.</string>
+    <string name="crash_action_download">Download</string>
+    <string name="crash_back">Back</string>
+    <string name="crash_cancel">Cancel</string>
+    <string name="crash_clear">Delete crash logs</string>
+    <string name="crash_close">Close</string>
+    <string name="crash_copy_logs">Copy log</string>
+    <string name="crash_screenshot_title">Share the crash report</string>
+    <string name="crash_screenshot_description">Screenshots do not include the details needed to fix a crash. Share the report link or crash log instead.</string>
+    <string name="crash_screenshot_hint">Share the report link or log, not a screenshot.</string>
     <string name="crash_file_size_unit_byte" translatable="false">B</string>
     <string name="crash_file_size_unit_gigabyte" translatable="false">GB</string>
     <string name="crash_file_size_unit_kilobyte" translatable="false">kB</string>
     <string name="crash_file_size_unit_megabyte" translatable="false">MB</string>
     <string name="crash_file_size_unit_terabyte" translatable="false">TB</string>
-    <string name="crash_menu_reload" translatable="false">Reload</string>
-    <string name="crash_retry" translatable="false">Retry</string>
-    <string name="crash_updates_action" translatable="false">Update</string>
-    <string name="crash_updates_changelog" translatable="false">Changelog</string>
-    <string name="crash_updates_check" translatable="false">Check for updates</string>
-    <string name="crash_updates_checking" translatable="false">Checking for updates…</string>
-    <string name="crash_updates_date" translatable="false">Date</string>
-    <string name="crash_updates_digest_failed" translatable="false">The downloaded update did not match GitHub\u0027s checksum.</string>
-    <string name="crash_updates_download_failed" translatable="false">The update could not be downloaded.</string>
-    <string name="crash_updates_error" translatable="false">Couldn\u0027t check for updates</string>
-    <string name="crash_updates_install" translatable="false">Install</string>
-    <string name="crash_updates_install_failed_title" translatable="false">Couldn\u0027t install the update</string>
-    <string name="crash_updates_install_failed_notification_title" translatable="false">Metro.fy update failed</string>
-    <string name="crash_updates_install_failed_notification_text" translatable="false">Tap to view update details and try again</string>
-    <string name="crash_updates_install_prompt_notification_title" translatable="false">Update ready to install</string>
-    <string name="crash_updates_install_prompt_notification_text" translatable="false">Tap to confirm the Android update prompt</string>
-    <string name="crash_updates_install_status_blocked" translatable="false">Installation was blocked by the system or device security settings.</string>
-    <string name="crash_updates_install_status_conflict" translatable="false">The downloaded package conflicts with the currently installed app.</string>
-    <string name="crash_updates_install_status_incompatible" translatable="false">This APK is not compatible with your device.</string>
-    <string name="crash_updates_install_status_invalid" translatable="false">The downloaded APK is invalid or corrupted.</string>
-    <string name="crash_updates_install_status_storage" translatable="false">Not enough storage space to install the update.</string>
-    <string name="crash_updates_installer_failed" translatable="false">Android\u0027s package installer is unavailable or app installation is restricted on this device.</string>
-    <string name="crash_updates_installing_description" translatable="false">Downloading and installing the update</string>
-    <string name="crash_updates_installing_prompt_description" translatable="false">Confirm the system update prompt if shown. Metro.fy will close briefly while Android applies the update.</string>
-    <string name="crash_updates_installing_title" translatable="false">Installing the update</string>
-    <string name="crash_updates_last_check" translatable="false">Last successful update check</string>
-    <string name="crash_updates_no_updates" translatable="false">Metro.fy is up to date</string>
-    <string name="crash_updates_pending_title" translatable="false">Pending update</string>
-    <string name="crash_updates_release_unavailable" translatable="false">This release does not include a compatible APK.</string>
-    <string name="crash_updates_retry" translatable="false">Try again</string>
-    <string name="crash_updates_force_install" translatable="false">Install anyway</string>
-    <string name="crash_updates_size" translatable="false">Update size</string>
-    <string name="crash_updates_version" translatable="false">Metro.fy version</string>
-    <string name="crash_app_version" translatable="false">Metro.fy %1$s</string>
-    <string name="crash_clear_description" translatable="false">This deletes every saved crash log on this device.</string>
-    <string name="crash_clear_title" translatable="false">Delete crash logs?</string>
-    <string name="crash_continue" translatable="false">Continue</string>
-    <string name="crash_delete" translatable="false">Delete</string>
-    <string name="crash_description_continue" translatable="false">Continue to keep listening. To help us fix this, share the log, not a screenshot.</string>
-    <string name="crash_description_save" translatable="false">Restart to keep listening. To help us fix this, save the log and share it, not a screenshot.</string>
-    <string name="crash_log" translatable="false">Crash log</string>
-    <string name="crash_logs_empty" translatable="false">No crash logs</string>
-    <string name="crash_logs_empty_description" translatable="false">If Metro.fy crashes, its log is saved here.</string>
-    <string name="crash_save_log" translatable="false">Save log</string>
-    <string name="crash_today" translatable="false">Today, %1$s</string>
-    <string name="crash_updates_available" translatable="false">Update available</string>
-    <string name="crash_updates_nightly_hint" translatable="false">The nightly may fix this crash</string>
-    <string name="crash_updates_release_hint" translatable="false">Metro.fy %1$s may fix this crash</string>
-    <string name="crash_yesterday" translatable="false">Yesterday, %1$s</string>
+    <string name="crash_menu_reload">Reload</string>
+    <string name="crash_retry">Retry</string>
+    <string name="crash_updates_action">Update</string>
+    <string name="crash_updates_changelog">Changelog</string>
+    <string name="crash_updates_check">Check for updates</string>
+    <string name="crash_updates_checking">Checking for updates…</string>
+    <string name="crash_updates_date">Date</string>
+    <string name="crash_updates_digest_failed">The downloaded update did not match GitHub\u0027s checksum.</string>
+    <string name="crash_updates_download_failed">The update could not be downloaded.</string>
+    <string name="crash_updates_error">Couldn\u0027t check for updates</string>
+    <string name="crash_updates_install">Install</string>
+    <string name="crash_updates_install_failed_title">Couldn\u0027t install the update</string>
+    <string name="crash_updates_install_failed_notification_title">Metro.fy update failed</string>
+    <string name="crash_updates_install_failed_notification_text">Tap to view update details and try again</string>
+    <string name="crash_updates_install_prompt_notification_title">Update ready to install</string>
+    <string name="crash_updates_install_prompt_notification_text">Tap to confirm the Android update prompt</string>
+    <string name="crash_updates_install_status_blocked">Installation was blocked by the system or device security settings.</string>
+    <string name="crash_updates_install_status_conflict">The downloaded package conflicts with the currently installed app.</string>
+    <string name="crash_updates_install_status_incompatible">This APK is not compatible with your device.</string>
+    <string name="crash_updates_install_status_invalid">The downloaded APK is invalid or corrupted.</string>
+    <string name="crash_updates_install_status_storage">Not enough storage space to install the update.</string>
+    <string name="crash_updates_installer_failed">Android\u0027s package installer is unavailable or app installation is restricted on this device.</string>
+    <string name="crash_updates_installing_description">Downloading and installing the update</string>
+    <string name="crash_updates_installing_prompt_description">Confirm the system update prompt if shown. Metro.fy will close briefly while Android applies the update.</string>
+    <string name="crash_updates_installing_title">Installing the update</string>
+    <string name="crash_updates_last_check">Last successful update check</string>
+    <string name="crash_updates_no_updates">Metro.fy is up to date</string>
+    <string name="crash_updates_pending_title">Pending update</string>
+    <string name="crash_updates_release_unavailable">This release does not include a compatible APK.</string>
+    <string name="crash_updates_retry">Try again</string>
+    <string name="crash_updates_force_install">Install anyway</string>
+    <string name="crash_updates_size">Update size</string>
+    <string name="crash_updates_version">Metro.fy version</string>
+    <string name="crash_app_version">Metro.fy %1$s</string>
+    <string name="crash_clear_description">This deletes every saved crash log on this device.</string>
+    <string name="crash_clear_title">Delete crash logs?</string>
+    <string name="crash_continue">Continue</string>
+    <string name="crash_delete">Delete</string>
+    <string name="crash_description_continue">Continue to keep listening. To help us fix this, share the log, not a screenshot.</string>
+    <string name="crash_description_save">Restart to keep listening. To help us fix this, save the log and share it, not a screenshot.</string>
+    <string name="crash_log">Crash log</string>
+    <string name="crash_logs_empty">No crash logs</string>
+    <string name="crash_logs_empty_description">If Metro.fy crashes, its log is saved here.</string>
+    <string name="crash_save_log">Save log</string>
+    <string name="crash_today">Today, %1$s</string>
+    <string name="crash_updates_available">Update available</string>
+    <string name="crash_updates_nightly_hint">The nightly may fix this crash</string>
+    <string name="crash_updates_release_hint">Metro.fy %1$s may fix this crash</string>
+    <string name="crash_yesterday">Yesterday, %1$s</string>
     <string name="error_audio_output_unavailable">The audio output is unavailable. Check your system audio settings, then try playing again.</string>
     <string name="playlist_removed_from_youtube">This playlist is no longer available on YouTube Music and was removed from your library. Downloaded songs are still available.</string>
     <string name="mini_player_cookie_artwork">Cookie-shaped artwork</string>
@@ -6214,6 +6244,8 @@
     <string name="spotify_tap_to_view_lyrics">Tap to view lyrics</string>
     <!-- Translators: Status message when YouTube temporarily throttles playlist import requests. %1$d is the remaining cooldown in seconds. -->
     <string name="import_status_cooling_down">YouTube paused requests. Resuming automatically in %1$ds…</string>
+    <string name="import_status_cooling_down_countdown">YouTube asked us to slow down. Resuming automatically in %1$s. Imported tracks are already saved.</string>
+    <string name="import_status_cooling_down_saved">%1$d saved. YouTube asked us to slow down; resuming automatically in %2$s.</string>
     <!-- Translators: Header title of the Spotify-style sheet showing which playlists contain a song. -->
     <string name="aligned_curation_saved_in">Saved in</string>
     <!-- Translators: Button label to create a new playlist inside the Spotify-style Saved in sheet. -->
@@ -6283,6 +6315,14 @@
     <string name="import_pending_summary">%1$d of %2$d saved • %3$d pending</string>
     <string name="import_pending_resume">Resume</string>
     <string name="import_pending_discard">Discard</string>
+    <string name="import_open_playlist">Open</string>
+    <string name="import_eta_minutes">~%1$d min left</string>
+    <string name="import_eta_seconds">~%1$d s left</string>
+    <string name="import_status_matching_tracks_eta">Matching %1$d of %2$d · %3$s</string>
+    <string name="import_resume_failed">Could not resume import. Open Backup &amp; Restore to try again.</string>
+    <string name="import_preview_play">Preview snippet</string>
+    <string name="import_preview_stop">Stop preview</string>
+    <string name="import_preview_unavailable">Preview unavailable for this track</string>
     <string name="import_review_title">Review imported tracks</string>
     <string name="import_review_subtitle">Tap any track to choose the right version or paste a YouTube link.</string>
     <string name="import_review_status_not_found">Not found</string>
@@ -6293,6 +6333,34 @@
     <string name="import_review_added_as">Added as: %1$s</string>
     <string name="import_review_use_suggestion">Add suggested</string>
     <string name="import_review_fixed">Fixed</string>
+    <string name="import_preview_listen">Listen</string>
+    <string name="import_preview_stop_short">Stop</string>
+    <string name="import_review_step_counter">%1$d of %2$d</string>
+    <string name="import_review_confirm_this">This one</string>
+    <string name="import_review_search_other">Search another</string>
+    <string name="import_review_skip">Skip</string>
+    <string name="import_review_save_for_later">Continue later</string>
+    <string name="import_review_original_label">Original</string>
+    <string name="import_review_suggested_label">Suggested match</string>
+    <string name="import_review_all_done">All tracks reviewed</string>
+    <string name="import_before_start_info">%1$d tracks · About %2$s. You can leave the app and listen to imported songs while it runs.</string>
+    <string name="import_status_saved_progress">%1$d of %2$d saved</string>
+    <string name="import_status_saved_progress_eta">%1$d of %2$d saved · %3$s</string>
+    <string name="import_summary_title">Import finished</string>
+    <string name="import_summary_imported">Saved to playlist</string>
+    <string name="import_summary_to_review">To verify</string>
+    <string name="import_summary_not_found">Not found</string>
+    <string name="import_summary_doubtful_note">Doubtful matches are already saved in the playlist. Only missing tracks or alternate versions haven't been added yet.</string>
+    <string name="import_summary_doubtful_all_saved_note">These tracks are already saved in your playlist — review them anytime to swap any match.</string>
+    <string name="import_summary_review_button">Review tracks</string>
+    <string name="import_resume_existing_title">Import already in progress</string>
+    <string name="import_resume_existing_message">"%1$s" already has %2$d of %3$d songs saved. Continue where you left off instead of creating a duplicate?</string>
+    <string name="import_resume_existing_continue">Continue import</string>
+    <string name="import_resume_existing_new_copy">Start new copy</string>
+    <string name="import_pending_reviews_section_title">Tracks to review</string>
+    <string name="import_pending_reviews_summary">%1$d tracks waiting to review</string>
+    <string name="import_duration_approx_seconds">%1$d s</string>
+    <string name="import_duration_approx_minutes">%1$d min</string>
     <string name="spotify_edit_playlist_action">Edit on Spotify</string>
     <string name="spotify_edit_playlist_notice">Changes here edit your real Spotify playlist directly.</string>
     <string name="spotify_edit_playlist_search_placeholder">Search Spotify tracks to add</string>

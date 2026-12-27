@@ -55,8 +55,8 @@ import androidx.lifecycle.lifecycleScope
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.display.applyRefreshRatePreference
 import com.metrolist.android.locale.AppLocale
-import com.metrolist.android.onboarding.OnboardingDestination
 import com.metrolist.android.onboarding.OnboardingScreen
+import com.metrolist.android.onboarding.resolveOnboardingCompletionIntent
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.playback.prefetchIncomingAudio
 import com.metrolist.android.playback.resolveIncomingPlaybackSong
@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
         const val ACTION_SEARCH = "com.metrolist.music.action.SEARCH"
         const val ACTION_PLAYLIST_IMPORT = "com.metrolist.music.action.PLAYLIST_IMPORT"
         const val EXTRA_IMPORT_RESULT_MESSAGE = "import_result_message"
+        const val EXTRA_AUTO_OPEN_SPOTIFY = "com.metrolist.music.extra.AUTO_OPEN_SPOTIFY"
         const val ACTION_DOWNLOADS = "com.metrolist.music.action.DOWNLOADS"
         const val ACTION_DOWNLOADS_CANCEL_ALL = "com.metrolist.music.action.DOWNLOADS_CANCEL_ALL"
         const val ACTION_LIBRARY = "com.metrolist.music.action.LIBRARY"
@@ -357,11 +358,7 @@ class MainActivity : ComponentActivity() {
                                     onComplete = { sendCrashReports, destination ->
                                         app.completeOnboarding(sendCrashReports)
                                         incomingIntentState.value =
-                                            when (destination) {
-                                                OnboardingDestination.HOME -> incomingIntentState.value
-                                                OnboardingDestination.LOGIN -> Intent(ACTION_LOGIN)
-                                                OnboardingDestination.BACKUP_RESTORE -> Intent(ACTION_BACKUP_RESTORE)
-                                            }
+                                            resolveOnboardingCompletionIntent(destination, incomingIntentState.value)
                                         prepareIncomingPlayback()
                                         onboardingComplete = true
                                     },

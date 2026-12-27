@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -33,6 +34,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import com.metrolist.android.R
@@ -42,6 +44,8 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.action_login
 import com.metrolist.shared.generated.resources.migrated
 import com.metrolist.shared.generated.resources.onboarding_account_picture
+import com.metrolist.shared.generated.resources.onboarding_import_hint
+import com.metrolist.shared.generated.resources.onboarding_import_other_platforms
 import com.metrolist.shared.generated.resources.onboarding_no_saved_accounts
 import com.metrolist.shared.generated.resources.onboarding_restore_backup
 import com.metrolist.shared.generated.resources.onboarding_settings_hint
@@ -52,6 +56,7 @@ import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.onboarding.OnboardingPage
 import com.metrolist.shared.ui.onboarding.OnboardingPageContent
 import org.jetbrains.compose.resources.stringResource
@@ -64,6 +69,7 @@ internal fun OnboardingContent(
     accounts: List<OnboardingAccount>,
     onLogin: () -> Unit,
     onRestore: () -> Unit,
+    onImportOtherPlatforms: () -> Unit = {},
     previousContent: OnboardingPageContent? = null,
 ) {
     val isTv = LocalIsTv.current
@@ -93,7 +99,7 @@ internal fun OnboardingContent(
         },
         featureContent = { page ->
             if (page == OnboardingPage.LANGUAGE_LYRICS || page == OnboardingPage.PLAYBACK) preferences(page)
-            EditorialFeature(page, accounts, onLogin, onRestore)
+            EditorialFeature(page, accounts, onLogin, onRestore, onImportOtherPlatforms)
             if (content.isWorking) {
                 ContainedLoadingIndicator(Modifier.padding(top = 28.dp).size(48.dp))
             }
@@ -107,12 +113,17 @@ private fun EditorialFeature(
     accounts: List<OnboardingAccount>,
     onLogin: () -> Unit,
     onRestore: () -> Unit,
+    onImportOtherPlatforms: () -> Unit,
 ) {
     when (page) {
         OnboardingPage.MIGRATION,
         OnboardingPage.MIGRATION_COMPLETE,
         -> {
             MigratedAccountsCard(accounts, migrated = page == OnboardingPage.MIGRATION_COMPLETE)
+        }
+
+        OnboardingPage.IMPORT_MUSIC -> {
+            ImportMusicActions(onImportOtherPlatforms)
         }
 
         OnboardingPage.FINISH -> {
@@ -130,10 +141,65 @@ private fun EditorialFeature(
 }
 
 @Composable
+private fun ImportMusicActions(onImportOtherPlatforms: () -> Unit) {
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (spotifyUiEnabled) {
+            Button(
+                onClick = onImportOtherPlatforms,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shapes = ButtonDefaults.shapes(shape = CircleShape),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = MetrofyColors.Elevated,
+                        contentColor = MetrofyColors.TextPrimary,
+                    ),
+            ) {
+                Icon(MetrolistIcons.Outlined.SettingsBackupRestore, contentDescription = null)
+                Text(
+                    stringResource(Res.string.onboarding_import_other_platforms),
+                    modifier = Modifier.padding(start = 10.dp),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            OutlinedButton(
+                onClick = onImportOtherPlatforms,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Icon(MetrolistIcons.Outlined.SettingsBackupRestore, contentDescription = null)
+                Text(
+                    stringResource(Res.string.onboarding_import_other_platforms),
+                    modifier = Modifier.padding(start = 10.dp),
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Text(
+            stringResource(Res.string.onboarding_import_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun FinishActions(
     onLogin: () -> Unit,
     onRestore: () -> Unit,
 ) {
+    val buttonShapes =
+        if (Settings.shared.spotifyUiEnabled) {
+            ButtonDefaults.shapes(shape = CircleShape)
+        } else {
+            ButtonDefaults.shapes()
+        }
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -141,7 +207,7 @@ private fun FinishActions(
         FilledTonalButton(
             onClick = onLogin,
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shapes = ButtonDefaults.shapes(),
+            shapes = buttonShapes,
         ) {
             Icon(MetrolistIcons.AutoMirrored.Filled.Login, contentDescription = null)
             Text(stringResource(Res.string.action_login), modifier = Modifier.padding(start = 10.dp))
@@ -149,7 +215,7 @@ private fun FinishActions(
         OutlinedButton(
             onClick = onRestore,
             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shapes = ButtonDefaults.shapes(),
+            shapes = buttonShapes,
         ) {
             Icon(MetrolistIcons.Outlined.SettingsBackupRestore, contentDescription = null)
             Text(stringResource(Res.string.onboarding_restore_backup), modifier = Modifier.padding(start = 10.dp))

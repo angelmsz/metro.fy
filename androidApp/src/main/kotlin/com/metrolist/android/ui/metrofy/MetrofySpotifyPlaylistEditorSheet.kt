@@ -66,8 +66,8 @@ import com.metrolist.shared.generated.resources.spotify_edit_playlist_search_pla
 import com.metrolist.shared.generated.resources.spotify_edit_playlist_sign_in_required
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.metrofy.SpotifyColors
-import com.metrolist.shared.ui.metrofy.SpotifyIconButton
+import com.metrolist.shared.ui.metrofy.MetrofyColors
+import com.metrolist.shared.ui.metrofy.MetrofyIconButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import meow.nyx.spotlib.TrackItem
@@ -218,7 +218,7 @@ fun MetrofySpotifyPlaylistEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SpotifyColors.SheetBackground,
+        containerColor = MetrofyColors.SheetBackground,
         dragHandle = null,
     ) {
         Column(
@@ -237,7 +237,7 @@ fun MetrofySpotifyPlaylistEditorSheet(
                         Modifier
                             .size(width = 36.dp, height = 4.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(SpotifyColors.SheetHandle),
+                            .background(MetrofyColors.SheetHandle),
                 )
             }
             Row(
@@ -246,7 +246,7 @@ fun MetrofySpotifyPlaylistEditorSheet(
             ) {
                 Text(
                     text = titleText,
-                    color = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.TextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -255,13 +255,13 @@ fun MetrofySpotifyPlaylistEditorSheet(
                 )
                 if (isLoading || isMutating) {
                     CircularProgressIndicator(
-                        color = SpotifyColors.Accent,
+                        color = MetrofyColors.Accent,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                 }
-                SpotifyIconButton(
+                MetrofyIconButton(
                     icon = MetrofyIcons.Close,
                     contentDescription = stringResource(Res.string.close),
                     onClick = onDismiss,
@@ -271,11 +271,11 @@ fun MetrofySpotifyPlaylistEditorSheet(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
-                color = SpotifyColors.Elevated,
+                color = MetrofyColors.Elevated,
             ) {
                 Text(
                     text = noticeText,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 )
@@ -285,12 +285,12 @@ fun MetrofySpotifyPlaylistEditorSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    color = SpotifyColors.Negative.copy(alpha = 0.18f),
-                    border = BorderStroke(1.dp, SpotifyColors.Negative),
+                    color = MetrofyColors.Negative.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, MetrofyColors.Negative),
                 ) {
                     Text(
                         text = message,
-                        color = SpotifyColors.Negative,
+                        color = MetrofyColors.Negative,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -303,11 +303,11 @@ fun MetrofySpotifyPlaylistEditorSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    color = SpotifyColors.Elevated,
+                    color = MetrofyColors.Elevated,
                 ) {
                     Text(
                         text = signInRequiredText,
-                        color = SpotifyColors.TextPrimary,
+                        color = MetrofyColors.TextPrimary,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                     )
@@ -320,7 +320,7 @@ fun MetrofySpotifyPlaylistEditorSheet(
                     placeholder = {
                         Text(
                             text = searchPlaceholder,
-                            color = SpotifyColors.TextSecondary,
+                            color = MetrofyColors.TextSecondary,
                             fontSize = 14.sp,
                         )
                     },
@@ -328,7 +328,7 @@ fun MetrofySpotifyPlaylistEditorSheet(
                         Icon(
                             imageVector = MetrofyIcons.SearchOutline,
                             contentDescription = null,
-                            tint = SpotifyColors.TextSecondary,
+                            tint = MetrofyColors.TextSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                     },
@@ -341,7 +341,7 @@ fun MetrofySpotifyPlaylistEditorSheet(
                                 ) {
                                     if (isSearching) {
                                         CircularProgressIndicator(
-                                            color = SpotifyColors.Accent,
+                                            color = MetrofyColors.Accent,
                                             strokeWidth = 2.dp,
                                             modifier = Modifier.size(18.dp),
                                         )
@@ -349,7 +349,7 @@ fun MetrofySpotifyPlaylistEditorSheet(
                                         Icon(
                                             imageVector = MetrofyIcons.SearchOutline,
                                             contentDescription = searchDescription,
-                                            tint = SpotifyColors.Accent,
+                                            tint = MetrofyColors.Accent,
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
@@ -360,23 +360,23 @@ fun MetrofySpotifyPlaylistEditorSheet(
                         },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
-                    textStyle = TextStyle(color = SpotifyColors.TextPrimary, fontSize = 15.sp),
+                    textStyle = TextStyle(color = MetrofyColors.TextPrimary, fontSize = 15.sp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { performSearch() }),
                     colors =
                         OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = SpotifyColors.Elevated,
-                            unfocusedContainerColor = SpotifyColors.Elevated,
-                            disabledContainerColor = SpotifyColors.Elevated,
-                            focusedBorderColor = SpotifyColors.Accent,
-                            unfocusedBorderColor = SpotifyColors.Divider,
-                            disabledBorderColor = SpotifyColors.Divider,
-                            focusedTextColor = SpotifyColors.TextPrimary,
-                            unfocusedTextColor = SpotifyColors.TextPrimary,
-                            disabledTextColor = SpotifyColors.TextSecondary,
-                            cursorColor = SpotifyColors.Accent,
-                            focusedPlaceholderColor = SpotifyColors.TextSecondary,
-                            unfocusedPlaceholderColor = SpotifyColors.TextSecondary,
+                            focusedContainerColor = MetrofyColors.Elevated,
+                            unfocusedContainerColor = MetrofyColors.Elevated,
+                            disabledContainerColor = MetrofyColors.Elevated,
+                            focusedBorderColor = MetrofyColors.Accent,
+                            unfocusedBorderColor = MetrofyColors.Divider,
+                            disabledBorderColor = MetrofyColors.Divider,
+                            focusedTextColor = MetrofyColors.TextPrimary,
+                            unfocusedTextColor = MetrofyColors.TextPrimary,
+                            disabledTextColor = MetrofyColors.TextSecondary,
+                            cursorColor = MetrofyColors.Accent,
+                            focusedPlaceholderColor = MetrofyColors.TextSecondary,
+                            unfocusedPlaceholderColor = MetrofyColors.TextSecondary,
                         ),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -387,7 +387,7 @@ fun MetrofySpotifyPlaylistEditorSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator(
-                            color = SpotifyColors.Accent,
+                            color = MetrofyColors.Accent,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(24.dp),
                         )
@@ -449,14 +449,14 @@ private fun SpotifySearchTrackRow(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(SpotifyColors.Elevated)
+                .background(MetrofyColors.Elevated)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.name,
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -465,19 +465,19 @@ private fun SpotifySearchTrackRow(
             if (artists.isNotBlank()) {
                 Text(
                     text = artists,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        SpotifyIconButton(
+        MetrofyIconButton(
             icon = MetrofyIcons.CreatePlus,
             contentDescription = stringResource(Res.string.spotify_edit_playlist_add_track),
             onClick = onAdd,
             enabled = enabled,
-            tint = SpotifyColors.Accent,
+            tint = MetrofyColors.Accent,
             iconSize = 22.dp,
         )
     }
@@ -500,13 +500,13 @@ private fun SpotifyPlaylistTrackRow(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(SpotifyColors.Elevated)
+                .background(MetrofyColors.Elevated)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = "${index + 1}",
-            color = SpotifyColors.TextSecondary,
+            color = MetrofyColors.TextSecondary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.width(24.dp),
@@ -514,7 +514,7 @@ private fun SpotifyPlaylistTrackRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.name,
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -523,7 +523,7 @@ private fun SpotifyPlaylistTrackRow(
             if (artists.isNotBlank()) {
                 Text(
                     text = artists,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -531,28 +531,28 @@ private fun SpotifyPlaylistTrackRow(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SpotifyIconButton(
+            MetrofyIconButton(
                 icon = MetrolistIcons.Outlined.KeyboardArrowUp,
                 contentDescription = stringResource(Res.string.spotify_edit_playlist_move_up),
                 onClick = onMoveUp,
                 enabled = canMoveUp,
-                tint = SpotifyColors.TextSecondary,
+                tint = MetrofyColors.TextSecondary,
                 iconSize = 22.dp,
             )
-            SpotifyIconButton(
+            MetrofyIconButton(
                 icon = MetrolistIcons.Outlined.KeyboardArrowDown,
                 contentDescription = stringResource(Res.string.spotify_edit_playlist_move_down),
                 onClick = onMoveDown,
                 enabled = canMoveDown,
-                tint = SpotifyColors.TextSecondary,
+                tint = MetrofyColors.TextSecondary,
                 iconSize = 22.dp,
             )
-            SpotifyIconButton(
+            MetrofyIconButton(
                 icon = MetrolistIcons.Outlined.Delete,
                 contentDescription = stringResource(Res.string.spotify_edit_playlist_remove),
                 onClick = onRemove,
                 enabled = canRemove,
-                tint = SpotifyColors.Negative,
+                tint = MetrofyColors.Negative,
                 iconSize = 22.dp,
             )
         }

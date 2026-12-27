@@ -100,12 +100,12 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.displayThumbnailUrl
 import com.metrolist.shared.playlist.PlaylistChanges
-import com.metrolist.shared.recommendations.SpotifyDaylistPeriod
-import com.metrolist.shared.recommendations.SpotifyMix
-import com.metrolist.shared.recommendations.SpotifyMixKind
-import com.metrolist.shared.recommendations.SpotifyRecommendationBundle
-import com.metrolist.shared.recommendations.SpotifyRecommendationEngine
-import com.metrolist.shared.recommendations.saveSpotifyMixAsPlaylist
+import com.metrolist.shared.recommendations.MetrofyDaylistPeriod
+import com.metrolist.shared.recommendations.MetrofyMix
+import com.metrolist.shared.recommendations.MetrofyMixKind
+import com.metrolist.shared.recommendations.MetrofyRecommendationBundle
+import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
+import com.metrolist.shared.recommendations.saveMetrofyMixAsPlaylist
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.settings.displayTitle
@@ -140,14 +140,14 @@ private val HOME_EXCLUDED_PLAYLIST_IDS =
         PlaylistEntity.MONTHLY_MOST_PLAYLIST_ID,
     )
 
-private enum class SpotifyHomeFilter {
+private enum class MetrofyHomeFilter {
     ALL,
     MUSIC,
     PLAYLISTS,
 }
 
 @Composable
-internal fun SpotifyHomeContent(
+internal fun MetrofyHomeContent(
     uiState: HomeUiState,
     text: HomeContentText,
     onItemClick: (YTItem) -> Unit,
@@ -161,7 +161,7 @@ internal fun SpotifyHomeContent(
     contentPadding: PaddingValues,
     onProfileClick: (() -> Unit)?,
 ) {
-    var filter by remember { mutableStateOf(SpotifyHomeFilter.ALL) }
+    var filter by remember { mutableStateOf(MetrofyHomeFilter.ALL) }
     val allLabel = stringResource(Res.string.filter_all)
     val musicLabel = stringResource(Res.string.songs)
     val playlistsLabel = stringResource(Res.string.playlists)
@@ -172,7 +172,7 @@ internal fun SpotifyHomeContent(
     val recentlyPlayedLabel = stringResource(Res.string.recently_played)
     val newReleasesLabel = stringResource(Res.string.new_releases)
     val profileLabel = stringResource(Res.string.profile)
-    val openProfile = LocalSpotifyOpenProfile.current ?: onProfileClick
+    val openProfile = LocalMetrofyOpenProfile.current ?: onProfileClick
 
     val database = remember { KoinPlatform.getKoinOrNull()?.getOrNull<MusicDatabase>() }
     val recommendationScope = rememberCoroutineScope()
@@ -182,9 +182,9 @@ internal fun SpotifyHomeContent(
             .map { it.queueTitle }
             .distinctUntilChanged()
     }.collectAsState(initial = null)
-    var recommendationBundle by remember { mutableStateOf<SpotifyRecommendationBundle?>(null) }
+    var recommendationBundle by remember { mutableStateOf<MetrofyRecommendationBundle?>(null) }
     var recommendationsLoading by remember { mutableStateOf(false) }
-    var selectedMix by remember { mutableStateOf<SpotifyMix?>(null) }
+    var selectedMix by remember { mutableStateOf<MetrofyMix?>(null) }
 
     var playlistChangeRevision by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -429,7 +429,7 @@ internal fun SpotifyHomeContent(
                 libraryChangedAfterInitialLoad ||
                     (recommendationBundle != null && recommendationBundle?.hasEnoughData == false && hasUserLibrary)
             recommendationBundle =
-                SpotifyRecommendationEngine.default.load(
+                MetrofyRecommendationEngine.default.load(
                     currentDatabase,
                     forceRefresh = shouldForceRefresh,
                 )
@@ -479,15 +479,15 @@ internal fun SpotifyHomeContent(
         ) {
             val tail: List<YTItem> =
                 when (filter) {
-                    SpotifyHomeFilter.PLAYLISTS -> {
+                    MetrofyHomeFilter.PLAYLISTS -> {
                         localPlaylistItems
                     }
 
-                    SpotifyHomeFilter.MUSIC -> {
+                    MetrofyHomeFilter.MUSIC -> {
                         (savedAlbumItems + localPlaylistItems + recentHistorySongs).distinctBy { it.id }
                     }
 
-                    SpotifyHomeFilter.ALL -> {
+                    MetrofyHomeFilter.ALL -> {
                         (localPlaylistItems + savedAlbumItems + favoriteArtists + recentHistorySongs).distinctBy { it.id }
                     }
                 }
@@ -498,15 +498,15 @@ internal fun SpotifyHomeContent(
         remember(localPlaylistItems, savedAlbumItems, recentHistorySongs, filter) {
             val remainingPlaylists = localPlaylistItems.drop(7)
             when (filter) {
-                SpotifyHomeFilter.PLAYLISTS -> {
+                MetrofyHomeFilter.PLAYLISTS -> {
                     remainingPlaylists.ifEmpty { localPlaylistItems }.take(16)
                 }
 
-                SpotifyHomeFilter.MUSIC -> {
+                MetrofyHomeFilter.MUSIC -> {
                     (savedAlbumItems + remainingPlaylists + recentHistorySongs).distinctBy { it.id }.take(16)
                 }
 
-                SpotifyHomeFilter.ALL -> {
+                MetrofyHomeFilter.ALL -> {
                     (remainingPlaylists + savedAlbumItems)
                         .ifEmpty { localPlaylistItems }
                         .distinctBy { it.id }
@@ -524,9 +524,9 @@ internal fun SpotifyHomeContent(
             ).distinctBy { it.id }
                 .filter {
                     when (filter) {
-                        SpotifyHomeFilter.ALL -> true
-                        SpotifyHomeFilter.MUSIC -> it is SongItem || it is AlbumItem
-                        SpotifyHomeFilter.PLAYLISTS -> it is PlaylistItem
+                        MetrofyHomeFilter.ALL -> true
+                        MetrofyHomeFilter.MUSIC -> it is SongItem || it is AlbumItem
+                        MetrofyHomeFilter.PLAYLISTS -> it is PlaylistItem
                     }
                 }.take(8)
         }
@@ -583,8 +583,8 @@ internal fun SpotifyHomeContent(
                     onClick = { openProfile?.invoke() },
                     enabled = openProfile != null,
                     shape = CircleShape,
-                    color = SpotifyColors.Elevated,
-                    contentColor = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.Elevated,
+                    contentColor = MetrofyColors.TextPrimary,
                     modifier = Modifier.size(36.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -603,12 +603,12 @@ internal fun SpotifyHomeContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SpotifyHomeFilterChip(allLabel, filter == SpotifyHomeFilter.ALL, { filter = SpotifyHomeFilter.ALL })
-                    SpotifyHomeFilterChip(musicLabel, filter == SpotifyHomeFilter.MUSIC, { filter = SpotifyHomeFilter.MUSIC })
-                    SpotifyHomeFilterChip(
+                    MetrofyHomeFilterChip(allLabel, filter == MetrofyHomeFilter.ALL, { filter = MetrofyHomeFilter.ALL })
+                    MetrofyHomeFilterChip(musicLabel, filter == MetrofyHomeFilter.MUSIC, { filter = MetrofyHomeFilter.MUSIC })
+                    MetrofyHomeFilterChip(
                         playlistsLabel,
-                        filter == SpotifyHomeFilter.PLAYLISTS,
-                        { filter = SpotifyHomeFilter.PLAYLISTS },
+                        filter == MetrofyHomeFilter.PLAYLISTS,
+                        { filter = MetrofyHomeFilter.PLAYLISTS },
                     )
                     Spacer(Modifier.width(16.dp))
                 }
@@ -625,7 +625,7 @@ internal fun SpotifyHomeContent(
             item(key = "spotify_home_error") {
                 Text(
                     text = text.homeUnavailable,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                 )
             }
@@ -633,7 +633,7 @@ internal fun SpotifyHomeContent(
             item(key = "spotify_home_empty") {
                 Text(
                     text = text.homeUnavailable,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                 )
             }
@@ -651,7 +651,7 @@ internal fun SpotifyHomeContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             rowItems.forEach { item ->
-                                SpotifyQuickAccessItem(
+                                MetrofyQuickAccessItem(
                                     item = item,
                                     currentSongId = currentSongId.value,
                                     currentPlaylistTitle = playbackQueueTitle,
@@ -675,9 +675,9 @@ internal fun SpotifyHomeContent(
             }
         }
 
-        if (filter != SpotifyHomeFilter.PLAYLISTS && recommendationMixes.isNotEmpty()) {
+        if (filter != MetrofyHomeFilter.PLAYLISTS && recommendationMixes.isNotEmpty()) {
             item(key = "spotify_home_made_for_you") {
-                SpotifyMadeForYouSection(
+                MetrofyMadeForYouSection(
                     mixes = recommendationMixes,
                     isRefreshing = recommendationsLoading,
                     onRefresh = {
@@ -687,7 +687,7 @@ internal fun SpotifyHomeContent(
                             recommendationScope.launch {
                                 try {
                                     recommendationBundle =
-                                        SpotifyRecommendationEngine.default.load(
+                                        MetrofyRecommendationEngine.default.load(
                                             currentDatabase,
                                             forceRefresh = true,
                                         )
@@ -706,9 +706,9 @@ internal fun SpotifyHomeContent(
             }
         }
 
-        if (filter != SpotifyHomeFilter.PLAYLISTS && personalizedNewReleases.isNotEmpty()) {
+        if (filter != MetrofyHomeFilter.PLAYLISTS && personalizedNewReleases.isNotEmpty()) {
             item(key = "spotify_home_new_releases") {
-                SpotifyCardSection(
+                MetrofyCardSection(
                     title = newReleasesLabel,
                     items = personalizedNewReleases,
                     onItemClick = onItemClick,
@@ -720,7 +720,7 @@ internal fun SpotifyHomeContent(
         if (hasUserLibrary) {
             if (jumpBackInItems.isNotEmpty()) {
                 item(key = "spotify_home_jump_back_in") {
-                    SpotifyCardSection(
+                    MetrofyCardSection(
                         title = jumpBackInLabel,
                         items = jumpBackInItems,
                         onItemClick = onItemClick,
@@ -728,9 +728,9 @@ internal fun SpotifyHomeContent(
                     )
                 }
             }
-            if (filter != SpotifyHomeFilter.PLAYLISTS && favoriteArtists.isNotEmpty()) {
+            if (filter != MetrofyHomeFilter.PLAYLISTS && favoriteArtists.isNotEmpty()) {
                 item(key = "spotify_home_favorite_artists") {
-                    SpotifyArtistSection(
+                    MetrofyArtistSection(
                         title = yourFavoriteArtistsLabel,
                         items = favoriteArtists,
                         currentSongId = currentSongId.value,
@@ -739,9 +739,9 @@ internal fun SpotifyHomeContent(
                     )
                 }
             }
-            if (filter != SpotifyHomeFilter.PLAYLISTS && recentHistorySongs.isNotEmpty()) {
+            if (filter != MetrofyHomeFilter.PLAYLISTS && recentHistorySongs.isNotEmpty()) {
                 item(key = "spotify_home_recently_played") {
-                    SpotifyCardSection(
+                    MetrofyCardSection(
                         title = recentlyPlayedLabel,
                         items = recentHistorySongs,
                         onItemClick = onItemClick,
@@ -750,9 +750,9 @@ internal fun SpotifyHomeContent(
                 }
             }
         } else {
-            if (filter != SpotifyHomeFilter.MUSIC && playlists.isNotEmpty()) {
+            if (filter != MetrofyHomeFilter.MUSIC && playlists.isNotEmpty()) {
                 item(key = "spotify_home_playlists") {
-                    SpotifyCardSection(
+                    MetrofyCardSection(
                         title = playlistsLabel,
                         items = playlists,
                         onItemClick = onItemClick,
@@ -760,9 +760,9 @@ internal fun SpotifyHomeContent(
                     )
                 }
             }
-            if (filter != SpotifyHomeFilter.PLAYLISTS && artists.isNotEmpty()) {
+            if (filter != MetrofyHomeFilter.PLAYLISTS && artists.isNotEmpty()) {
                 item(key = "spotify_home_artists") {
-                    SpotifyArtistSection(
+                    MetrofyArtistSection(
                         title = artistsLabel,
                         items = artists,
                         currentSongId = currentSongId.value,
@@ -775,7 +775,7 @@ internal fun SpotifyHomeContent(
     }
 
     selectedMix?.let { mix ->
-        SpotifyMixDetailSheet(
+        MetrofyMixDetailSheet(
             mix = mix,
             database = database,
             currentSongId = currentSongId.value,
@@ -803,7 +803,7 @@ internal fun SpotifyHomeContent(
 }
 
 @Composable
-private fun SpotifyQuickAccessItem(
+private fun MetrofyQuickAccessItem(
     item: YTItem,
     currentSongId: String?,
     currentPlaylistTitle: String?,
@@ -824,7 +824,7 @@ private fun SpotifyQuickAccessItem(
                 .height(44.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .background(SpotifyColors.ChipUnselected),
+                .background(MetrofyColors.ChipUnselected),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item is PlaylistItem && item.id == PlaylistEntity.LIKED_PLAYLIST_ID) {
@@ -834,12 +834,12 @@ private fun SpotifyQuickAccessItem(
                         .size(44.dp)
                         .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)),
             ) {
-                SpotifyLikedSongsCover(size = 44.dp, cornerRadius = 0.dp)
+                MetrofyLikedSongsCover(size = 44.dp, cornerRadius = 0.dp)
             }
         } else {
             val coverUrl = item.displayThumbnailUrl
             if (!coverUrl.isNullOrBlank()) {
-                SpotifyArtwork(
+                MetrofyArtwork(
                     url = coverUrl,
                     modifier = Modifier.size(44.dp),
                     shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp),
@@ -850,13 +850,13 @@ private fun SpotifyQuickAccessItem(
                         Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp))
-                            .background(SpotifyColors.Elevated),
+                            .background(MetrofyColors.Elevated),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = MetrolistIcons.Outlined.MusicNote,
                         contentDescription = null,
-                        tint = SpotifyColors.TextSecondary,
+                        tint = MetrofyColors.TextSecondary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -864,7 +864,7 @@ private fun SpotifyQuickAccessItem(
         }
         Text(
             text = item.displayTitle,
-            color = if (isCurrent) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+            color = if (isCurrent) MetrofyColors.Accent else MetrofyColors.TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             lineHeight = 16.sp,
@@ -873,9 +873,9 @@ private fun SpotifyQuickAccessItem(
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         if (isCurrent) {
-            SpotifyNowPlayingBars(
+            MetrofyNowPlayingBars(
                 isPlaying = isPlaying,
-                color = SpotifyColors.Accent,
+                color = MetrofyColors.Accent,
                 modifier = Modifier.padding(end = 8.dp),
             )
         }
@@ -883,7 +883,7 @@ private fun SpotifyQuickAccessItem(
 }
 
 @Composable
-private fun SpotifyHomeFilterChip(
+private fun MetrofyHomeFilterChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -891,8 +891,8 @@ private fun SpotifyHomeFilterChip(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) SpotifyColors.Accent else SpotifyColors.ChipUnselected,
-        contentColor = if (selected) SpotifyColors.OnAccent else SpotifyColors.TextPrimary,
+        color = if (selected) MetrofyColors.Accent else MetrofyColors.ChipUnselected,
+        contentColor = if (selected) MetrofyColors.OnAccent else MetrofyColors.TextPrimary,
         modifier = Modifier.heightIn(min = 30.dp),
     ) {
         Box(
@@ -913,11 +913,11 @@ private fun SpotifyHomeFilterChip(
 }
 
 @Composable
-private fun SpotifyHomeSectionHeader(title: String) {
+private fun MetrofyHomeSectionHeader(title: String) {
     Text(
         text = title,
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-        color = SpotifyColors.TextPrimary,
+        color = MetrofyColors.TextPrimary,
         fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.5).sp,
@@ -927,14 +927,14 @@ private fun SpotifyHomeSectionHeader(title: String) {
 }
 
 @Composable
-private fun SpotifyCardSection(
+private fun MetrofyCardSection(
     title: String,
     items: List<YTItem>,
     onItemClick: (YTItem) -> Unit,
     onItemLongClick: ((YTItem) -> Unit)?,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        SpotifyHomeSectionHeader(title)
+        MetrofyHomeSectionHeader(title)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -949,7 +949,7 @@ private fun SpotifyCardSection(
                                 onLongClick = onItemLongClick?.let { { it(item) } },
                             ).padding(bottom = 4.dp),
                 ) {
-                    SpotifyArtwork(
+                    MetrofyArtwork(
                         url = item.displayThumbnailUrl,
                         modifier = Modifier.size(144.dp),
                         shape = RoundedCornerShape(4.dp),
@@ -958,7 +958,7 @@ private fun SpotifyCardSection(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = item.displayTitle,
-                        color = SpotifyColors.TextPrimary,
+                        color = MetrofyColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -991,7 +991,7 @@ private fun SpotifyCardSection(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = subtitle,
-                            color = SpotifyColors.TextSecondary,
+                            color = MetrofyColors.TextSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1004,7 +1004,7 @@ private fun SpotifyCardSection(
 }
 
 @Composable
-private fun SpotifyArtistSection(
+private fun MetrofyArtistSection(
     title: String,
     items: List<ArtistItem>,
     currentSongId: String?,
@@ -1012,7 +1012,7 @@ private fun SpotifyArtistSection(
     onItemLongClick: ((YTItem) -> Unit)?,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        SpotifyHomeSectionHeader(title)
+        MetrofyHomeSectionHeader(title)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1028,7 +1028,7 @@ private fun SpotifyArtistSection(
                             ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    SpotifyArtwork(
+                    MetrofyArtwork(
                         url = artist.displayThumbnailUrl,
                         modifier = Modifier.size(144.dp),
                         shape = CircleShape,
@@ -1037,7 +1037,7 @@ private fun SpotifyArtistSection(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = artist.displayTitle,
-                        color = if (artist.id == currentSongId) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                        color = if (artist.id == currentSongId) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
@@ -1051,11 +1051,11 @@ private fun SpotifyArtistSection(
 }
 
 @Composable
-private fun SpotifyMadeForYouSection(
-    mixes: List<SpotifyMix>,
+private fun MetrofyMadeForYouSection(
+    mixes: List<MetrofyMix>,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
-    onMixClick: (SpotifyMix) -> Unit,
+    onMixClick: (MetrofyMix) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -1067,7 +1067,7 @@ private fun SpotifyMadeForYouSection(
         ) {
             Text(
                 text = stringResource(Res.string.recommended),
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.5).sp,
@@ -1078,14 +1078,14 @@ private fun SpotifyMadeForYouSection(
                 enabled = !isRefreshing,
                 shape = CircleShape,
                 color = Color.Transparent,
-                contentColor = SpotifyColors.TextSecondary,
+                contentColor = MetrofyColors.TextSecondary,
                 modifier = Modifier.size(36.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = MetrolistIcons.Filled.Refresh,
                         contentDescription = stringResource(Res.string.refresh),
-                        tint = SpotifyColors.TextSecondary.copy(alpha = if (isRefreshing) 0.45f else 1f),
+                        tint = MetrofyColors.TextSecondary.copy(alpha = if (isRefreshing) 0.45f else 1f),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -1096,18 +1096,18 @@ private fun SpotifyMadeForYouSection(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(mixes, key = { it.id }) { mix ->
-                SpotifyMixCard(mix = mix, onClick = { onMixClick(mix) })
+                MetrofyMixCard(mix = mix, onClick = { onMixClick(mix) })
             }
         }
     }
 }
 
 @Composable
-private fun SpotifyMixCard(
-    mix: SpotifyMix,
+private fun MetrofyMixCard(
+    mix: MetrofyMix,
     onClick: () -> Unit,
 ) {
-    val title = spotifyMixTitle(mix)
+    val title = metrofyMixTitle(mix)
     val artistSubtitle =
         mix.topArtistNames
             .map { it.trim() }
@@ -1126,7 +1126,7 @@ private fun SpotifyMixCard(
                 .clickable(onClick = onClick)
                 .padding(bottom = 4.dp),
     ) {
-        SpotifyMixMosaic(
+        MetrofyMixMosaic(
             mix = mix,
             modifier = Modifier.size(144.dp),
             contentDescription = title,
@@ -1134,7 +1134,7 @@ private fun SpotifyMixCard(
         Spacer(Modifier.height(8.dp))
         Text(
             text = subtitle,
-            color = SpotifyColors.TextSecondary,
+            color = MetrofyColors.TextSecondary,
             fontSize = 13.sp,
             lineHeight = 17.sp,
             maxLines = 2,
@@ -1144,14 +1144,14 @@ private fun SpotifyMixCard(
 }
 
 @Composable
-private fun spotifyMixTitle(mix: SpotifyMix): String =
+private fun metrofyMixTitle(mix: MetrofyMix): String =
     when (mix.kind) {
-        SpotifyMixKind.DAILY_MIX -> stringResource(Res.string.spotify_daily_mix, mix.index)
-        SpotifyMixKind.DISCOVER_WEEKLY -> stringResource(Res.string.spotify_discover_weekly)
-        SpotifyMixKind.RELEASE_RADAR -> stringResource(Res.string.spotify_release_radar)
-        SpotifyMixKind.ON_REPEAT -> stringResource(Res.string.spotify_on_repeat)
-        SpotifyMixKind.REPEAT_REWIND -> stringResource(Res.string.spotify_repeat_rewind)
-        SpotifyMixKind.DAYLIST -> stringResource(Res.string.spotify_daylist)
+        MetrofyMixKind.DAILY_MIX -> stringResource(Res.string.spotify_daily_mix, mix.index)
+        MetrofyMixKind.DISCOVER_WEEKLY -> stringResource(Res.string.spotify_discover_weekly)
+        MetrofyMixKind.RELEASE_RADAR -> stringResource(Res.string.spotify_release_radar)
+        MetrofyMixKind.ON_REPEAT -> stringResource(Res.string.spotify_on_repeat)
+        MetrofyMixKind.REPEAT_REWIND -> stringResource(Res.string.spotify_repeat_rewind)
+        MetrofyMixKind.DAYLIST -> stringResource(Res.string.spotify_daylist)
     }
 
 private val dailyMixAccentPalette =
@@ -1164,58 +1164,58 @@ private val dailyMixAccentPalette =
         Color(0xFF56CCF2),
     )
 
-private fun spotifyMixAccentColor(mix: SpotifyMix): Color =
+private fun metrofyMixAccentColor(mix: MetrofyMix): Color =
     when (mix.kind) {
-        SpotifyMixKind.DAILY_MIX -> dailyMixAccentPalette[((mix.index - 1).coerceAtLeast(0)) % dailyMixAccentPalette.size]
-        SpotifyMixKind.DISCOVER_WEEKLY -> Color(0xFF8C67AC)
-        SpotifyMixKind.RELEASE_RADAR -> SpotifyColors.Accent
-        SpotifyMixKind.ON_REPEAT -> Color(0xFFFF6B6B)
-        SpotifyMixKind.REPEAT_REWIND -> Color(0xFF00D2D3)
-        SpotifyMixKind.DAYLIST -> Color(0xFFFFFFFF)
+        MetrofyMixKind.DAILY_MIX -> dailyMixAccentPalette[((mix.index - 1).coerceAtLeast(0)) % dailyMixAccentPalette.size]
+        MetrofyMixKind.DISCOVER_WEEKLY -> Color(0xFF8C67AC)
+        MetrofyMixKind.RELEASE_RADAR -> MetrofyColors.Accent
+        MetrofyMixKind.ON_REPEAT -> Color(0xFFFF6B6B)
+        MetrofyMixKind.REPEAT_REWIND -> Color(0xFF00D2D3)
+        MetrofyMixKind.DAYLIST -> Color(0xFFFFFFFF)
     }
 
-private fun spotifyMixGradient(mix: SpotifyMix): List<Color> =
+private fun metrofyMixGradient(mix: MetrofyMix): List<Color> =
     when (mix.kind) {
-        SpotifyMixKind.DAILY_MIX -> {
-            val accent = spotifyMixAccentColor(mix)
+        MetrofyMixKind.DAILY_MIX -> {
+            val accent = metrofyMixAccentColor(mix)
             listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.35f), Color(0xFF121212))
         }
 
-        SpotifyMixKind.DISCOVER_WEEKLY -> {
+        MetrofyMixKind.DISCOVER_WEEKLY -> {
             listOf(Color(0xFF3E206D), Color(0xFF1A1B4B), Color(0xFF0D0F24))
         }
 
-        SpotifyMixKind.RELEASE_RADAR -> {
+        MetrofyMixKind.RELEASE_RADAR -> {
             listOf(Color(0xFF124E2A), Color(0xFF0A2416), Color(0xFF0B0E0C))
         }
 
-        SpotifyMixKind.ON_REPEAT -> {
+        MetrofyMixKind.ON_REPEAT -> {
             listOf(Color(0xFFE84393), Color(0xFFFF7F50), Color(0xFF3D102A))
         }
 
-        SpotifyMixKind.REPEAT_REWIND -> {
+        MetrofyMixKind.REPEAT_REWIND -> {
             listOf(Color(0xFF00B4D8), Color(0xFF0077B6), Color(0xFF03045E))
         }
 
-        SpotifyMixKind.DAYLIST -> {
+        MetrofyMixKind.DAYLIST -> {
             when (mix.daylistPeriod) {
-                SpotifyDaylistPeriod.MORNING -> listOf(Color(0xFFF6D365), Color(0xFFFDA085), Color(0xFF8C3B1A))
-                SpotifyDaylistPeriod.AFTERNOON -> listOf(Color(0xFF4FACFE), Color(0xFF00B4DB), Color(0xFF1A436B))
-                SpotifyDaylistPeriod.EVENING -> listOf(Color(0xFFFF6B6B), Color(0xFFC06C84), Color(0xFF355C7D))
-                SpotifyDaylistPeriod.LATE_NIGHT, null -> listOf(Color(0xFF2B1055), Color(0xFF4A235A), Color(0xFF0D1B2A))
+                MetrofyDaylistPeriod.MORNING -> listOf(Color(0xFFF6D365), Color(0xFFFDA085), Color(0xFF8C3B1A))
+                MetrofyDaylistPeriod.AFTERNOON -> listOf(Color(0xFF4FACFE), Color(0xFF00B4DB), Color(0xFF1A436B))
+                MetrofyDaylistPeriod.EVENING -> listOf(Color(0xFFFF6B6B), Color(0xFFC06C84), Color(0xFF355C7D))
+                MetrofyDaylistPeriod.LATE_NIGHT, null -> listOf(Color(0xFF2B1055), Color(0xFF4A235A), Color(0xFF0D1B2A))
             }
         }
     }
 
 @Composable
-private fun SpotifyMixMosaic(
-    mix: SpotifyMix,
+private fun MetrofyMixMosaic(
+    mix: MetrofyMix,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
 ) {
-    val colors = spotifyMixGradient(mix)
-    val accentColor = spotifyMixAccentColor(mix)
-    val title = spotifyMixTitle(mix)
+    val colors = metrofyMixGradient(mix)
+    val accentColor = metrofyMixAccentColor(mix)
+    val title = metrofyMixTitle(mix)
     val thumbnails =
         mix.songs
             .mapNotNull { it.thumbnail?.takeIf(String::isNotBlank) }
@@ -1227,7 +1227,7 @@ private fun SpotifyMixMosaic(
                 .clip(RoundedCornerShape(4.dp))
                 .background(Brush.linearGradient(colors)),
     ) {
-        if (thumbnails.isNotEmpty() && mix.kind != SpotifyMixKind.DAYLIST) {
+        if (thumbnails.isNotEmpty() && mix.kind != MetrofyMixKind.DAYLIST) {
             Column(Modifier.matchParentSize()) {
                 thumbnails.chunked(2).forEach { rowThumbnails ->
                     Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -1248,7 +1248,7 @@ private fun SpotifyMixMosaic(
             }
             val overlayColors =
                 when (mix.kind) {
-                    SpotifyMixKind.DAILY_MIX -> listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.78f))
+                    MetrofyMixKind.DAILY_MIX -> listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.78f))
                     else -> listOf(colors.first().copy(alpha = 0.45f), colors.last().copy(alpha = 0.88f))
                 }
             Box(
@@ -1259,7 +1259,7 @@ private fun SpotifyMixMosaic(
         }
 
         when (mix.kind) {
-            SpotifyMixKind.DAILY_MIX -> {
+            MetrofyMixKind.DAILY_MIX -> {
                 val badgeText =
                     mix.index
                         .coerceIn(1, 99)
@@ -1277,7 +1277,7 @@ private fun SpotifyMixMosaic(
                 ) {
                     Text(
                         text = badgeText,
-                        color = SpotifyColors.OnAccent,
+                        color = MetrofyColors.OnAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -1303,19 +1303,19 @@ private fun SpotifyMixMosaic(
                 )
             }
 
-            SpotifyMixKind.RELEASE_RADAR -> {
+            MetrofyMixKind.RELEASE_RADAR -> {
                 Box(
                     modifier =
                         Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(SpotifyColors.Accent)
+                            .background(MetrofyColors.Accent)
                             .padding(horizontal = 6.dp, vertical = 3.dp),
                 ) {
                     Text(
                         text = stringResource(Res.string.new_badge),
-                        color = SpotifyColors.OnAccent,
+                        color = MetrofyColors.OnAccent,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 0.8.sp,
@@ -1334,8 +1334,8 @@ private fun SpotifyMixMosaic(
                 )
             }
 
-            SpotifyMixKind.DAYLIST -> {
-                SpotifyMixCornerBadge(
+            MetrofyMixKind.DAYLIST -> {
+                MetrofyMixCornerBadge(
                     icon = MetrofyIcons.HistoryClock,
                     modifier = Modifier.align(Alignment.TopStart),
                     background = Color.White.copy(alpha = 0.18f),
@@ -1353,17 +1353,17 @@ private fun SpotifyMixMosaic(
                 )
             }
 
-            SpotifyMixKind.DISCOVER_WEEKLY,
-            SpotifyMixKind.ON_REPEAT,
-            SpotifyMixKind.REPEAT_REWIND,
+            MetrofyMixKind.DISCOVER_WEEKLY,
+            MetrofyMixKind.ON_REPEAT,
+            MetrofyMixKind.REPEAT_REWIND,
             -> {
                 val badgeIcon =
                     when (mix.kind) {
-                        SpotifyMixKind.DISCOVER_WEEKLY -> MetrofyIcons.PlaylistNote
-                        SpotifyMixKind.ON_REPEAT -> MetrofyIcons.Repeat
+                        MetrofyMixKind.DISCOVER_WEEKLY -> MetrofyIcons.PlaylistNote
+                        MetrofyMixKind.ON_REPEAT -> MetrofyIcons.Repeat
                         else -> MetrofyIcons.RepeatOne
                     }
-                SpotifyMixCornerBadge(
+                MetrofyMixCornerBadge(
                     icon = badgeIcon,
                     modifier = Modifier.align(Alignment.TopStart),
                 )
@@ -1384,7 +1384,7 @@ private fun SpotifyMixMosaic(
 }
 
 @Composable
-private fun SpotifyMixCornerBadge(
+private fun MetrofyMixCornerBadge(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     background: Color = Color.Black.copy(alpha = 0.30f),
@@ -1408,8 +1408,8 @@ private fun SpotifyMixCornerBadge(
 }
 
 @Composable
-private fun SpotifyMixDetailSheet(
-    mix: SpotifyMix,
+private fun MetrofyMixDetailSheet(
+    mix: MetrofyMix,
     database: MusicDatabase?,
     currentSongId: String?,
     isPlaying: Boolean,
@@ -1418,10 +1418,10 @@ private fun SpotifyMixDetailSheet(
     onShuffle: () -> Unit,
     onTrackClick: (SongItem) -> Unit,
 ) {
-    val title = spotifyMixTitle(mix)
+    val title = metrofyMixTitle(mix)
     val mixIsPlaying = isPlaying && mix.songs.any { it.id == currentSongId }
     val scope = rememberCoroutineScope()
-    val swipeFeedback = rememberSpotifySwipeFeedback()
+    val swipeFeedback = rememberMetrofySwipeFeedback()
     var saving by remember(mix.id) { mutableStateOf(false) }
     var saved by remember(mix.id) { mutableStateOf(false) }
     var saveFailed by remember(mix.id) { mutableStateOf(false) }
@@ -1437,9 +1437,9 @@ private fun SpotifyMixDetailSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = SpotifyColors.SheetBackground,
-        contentColor = SpotifyColors.TextPrimary,
-        dragHandle = { SpotifyMixSheetHandle() },
+        containerColor = MetrofyColors.SheetBackground,
+        contentColor = MetrofyColors.TextPrimary,
+        dragHandle = { MetrofyMixSheetHandle() },
     ) {
         Box(Modifier.fillMaxWidth()) {
             Column(
@@ -1453,7 +1453,7 @@ private fun SpotifyMixDetailSheet(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .background(Brush.verticalGradient(spotifyMixGradient(mix)))
+                            .background(Brush.verticalGradient(metrofyMixGradient(mix)))
                             .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -1462,7 +1462,7 @@ private fun SpotifyMixDetailSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        SpotifyMixMosaic(
+                        MetrofyMixMosaic(
                             mix = mix,
                             modifier = Modifier.size(96.dp),
                             contentDescription = title,
@@ -1470,7 +1470,7 @@ private fun SpotifyMixDetailSheet(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 text = title,
-                                color = SpotifyColors.TextPrimary,
+                                color = MetrofyColors.TextPrimary,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 2,
@@ -1479,7 +1479,7 @@ private fun SpotifyMixDetailSheet(
                             if (artistSubtitle.isNotBlank()) {
                                 Text(
                                     text = artistSubtitle,
-                                    color = SpotifyColors.TextPrimary.copy(alpha = 0.78f),
+                                    color = MetrofyColors.TextPrimary.copy(alpha = 0.78f),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 2,
@@ -1488,7 +1488,7 @@ private fun SpotifyMixDetailSheet(
                             }
                             Text(
                                 text = pluralStringResource(Res.plurals.song_count, mix.songs.size, mix.songs.size),
-                                color = SpotifyColors.TextPrimary.copy(alpha = 0.72f),
+                                color = MetrofyColors.TextPrimary.copy(alpha = 0.72f),
                                 fontSize = 12.sp,
                             )
                         }
@@ -1498,7 +1498,7 @@ private fun SpotifyMixDetailSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        SpotifyCircleButton(
+                        MetrofyCircleButton(
                             icon = if (mixIsPlaying) MetrofyIcons.Pause else MetrofyIcons.Play,
                             contentDescription =
                                 stringResource(if (mixIsPlaying) Res.string.pause else Res.string.play),
@@ -1506,11 +1506,11 @@ private fun SpotifyMixDetailSheet(
                             size = 56.dp,
                             iconSize = 28.dp,
                         )
-                        SpotifyIconButton(
+                        MetrofyIconButton(
                             icon = MetrofyIcons.Shuffle,
                             contentDescription = stringResource(Res.string.shuffle),
                             onClick = onShuffle,
-                            tint = SpotifyColors.TextPrimary,
+                            tint = MetrofyColors.TextPrimary,
                             modifier = Modifier.size(44.dp),
                             iconSize = 24.dp,
                         )
@@ -1523,7 +1523,7 @@ private fun SpotifyMixDetailSheet(
                                     saveFailed = false
                                     scope.launch {
                                         try {
-                                            val result = saveSpotifyMixAsPlaylist(currentDatabase, mix, title)
+                                            val result = saveMetrofyMixAsPlaylist(currentDatabase, mix, title)
                                             if (result.isSuccess) saved = true else saveFailed = true
                                         } catch (error: CancellationException) {
                                             throw error
@@ -1537,8 +1537,8 @@ private fun SpotifyMixDetailSheet(
                             },
                             enabled = database != null && !saving && !saved,
                             shape = RoundedCornerShape(50),
-                            color = if (saved) SpotifyColors.Elevated else SpotifyColors.Accent,
-                            contentColor = if (saved) SpotifyColors.Accent else SpotifyColors.OnAccent,
+                            color = if (saved) MetrofyColors.Elevated else MetrofyColors.Accent,
+                            contentColor = if (saved) MetrofyColors.Accent else MetrofyColors.OnAccent,
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1572,7 +1572,7 @@ private fun SpotifyMixDetailSheet(
                 if (saveFailed) {
                     Text(
                         text = stringResource(Res.string.playlist_update_failed),
-                        color = SpotifyColors.Negative,
+                        color = MetrofyColors.Negative,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
@@ -1581,16 +1581,16 @@ private fun SpotifyMixDetailSheet(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .background(SpotifyColors.SheetBackground)
+                            .background(MetrofyColors.SheetBackground)
                             .heightIn(max = 380.dp),
                 ) {
                     itemsIndexed(mix.songs, key = { index, song -> "${mix.id}:${song.id}:$index" }) { index, song ->
-                        SpotifySongSwipeRow(
+                        MetrofySongSwipeRow(
                             song = song,
                             feedbackState = swipeFeedback,
-                            contentBackground = SpotifyColors.SheetBackground,
+                            contentBackground = MetrofyColors.SheetBackground,
                         ) {
-                            SpotifyMixTrackRow(
+                            MetrofyMixTrackRow(
                                 index = index,
                                 song = song,
                                 isCurrent = song.id == currentSongId,
@@ -1601,7 +1601,7 @@ private fun SpotifyMixDetailSheet(
                     }
                 }
             }
-            SpotifySwipeFeedbackBanner(
+            MetrofySwipeFeedbackBanner(
                 state = swipeFeedback,
                 modifier =
                     Modifier
@@ -1614,7 +1614,7 @@ private fun SpotifyMixDetailSheet(
 }
 
 @Composable
-private fun SpotifyMixSheetHandle() {
+private fun MetrofyMixSheetHandle() {
     Box(
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center,
@@ -1625,13 +1625,13 @@ private fun SpotifyMixSheetHandle() {
                     .width(36.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(SpotifyColors.SheetHandle),
+                    .background(MetrofyColors.SheetHandle),
         )
     }
 }
 
 @Composable
-private fun SpotifyMixTrackRow(
+private fun MetrofyMixTrackRow(
     index: Int,
     song: SongItem,
     isCurrent: Boolean,
@@ -1649,18 +1649,18 @@ private fun SpotifyMixTrackRow(
     ) {
         if (isCurrent) {
             Box(modifier = Modifier.width(22.dp), contentAlignment = Alignment.Center) {
-                SpotifyNowPlayingBars(isPlaying = isPlaying)
+                MetrofyNowPlayingBars(isPlaying = isPlaying)
             }
         } else {
             Text(
                 text = (index + 1).toString(),
-                color = SpotifyColors.TextSecondary,
+                color = MetrofyColors.TextSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.width(22.dp),
                 textAlign = TextAlign.End,
             )
         }
-        SpotifyArtwork(
+        MetrofyArtwork(
             url = song.displayThumbnailUrl,
             modifier = Modifier.size(44.dp),
             shape = RoundedCornerShape(4.dp),
@@ -1668,7 +1668,7 @@ private fun SpotifyMixTrackRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = song.displayTitle,
-                color = if (isCurrent) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                color = if (isCurrent) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -1678,7 +1678,7 @@ private fun SpotifyMixTrackRow(
             if (artistText.isNotBlank()) {
                 Text(
                     text = artistText,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

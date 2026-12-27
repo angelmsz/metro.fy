@@ -147,7 +147,7 @@ fun rememberIsSongSavedInLibrary(
 }
 
 @Composable
-fun SpotifySavedInSheet(
+fun MetrofySavedInSheet(
     song: SongItem,
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
@@ -271,8 +271,8 @@ fun SpotifySavedInSheet(
     ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = SpotifyColors.SheetBackground,
-        contentColor = SpotifyColors.TextPrimary,
+        containerColor = MetrofyColors.SheetBackground,
+        contentColor = MetrofyColors.TextPrimary,
         dragHandle = {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
@@ -283,7 +283,7 @@ fun SpotifySavedInSheet(
                         Modifier
                             .size(width = 36.dp, height = 4.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(SpotifyColors.SheetHandle),
+                            .background(MetrofyColors.SheetHandle),
                 )
             }
         },
@@ -295,7 +295,7 @@ fun SpotifySavedInSheet(
             ) {
                 Text(
                     text = headerTitle,
-                    color = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.4).sp,
@@ -312,8 +312,8 @@ fun SpotifySavedInSheet(
                 Surface(
                     onClick = { showNewPlaylistInput = !showNewPlaylistInput },
                     shape = RoundedCornerShape(50),
-                    color = SpotifyColors.TextPrimary,
-                    contentColor = SpotifyColors.OnAccent,
+                    color = MetrofyColors.TextPrimary,
+                    contentColor = MetrofyColors.OnAccent,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -340,7 +340,7 @@ fun SpotifySavedInSheet(
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(10.dp),
-                    color = SpotifyColors.Elevated,
+                    color = MetrofyColors.Elevated,
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -351,14 +351,14 @@ fun SpotifySavedInSheet(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(SpotifyColors.Background)
+                                    .background(MetrofyColors.Background)
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (newPlaylistName.isEmpty()) {
                                 Text(
                                     text = stringResource(Res.string.playlist_name),
-                                    color = SpotifyColors.TextSecondary,
+                                    color = MetrofyColors.TextSecondary,
                                     fontSize = 14.sp,
                                 )
                             }
@@ -369,11 +369,11 @@ fun SpotifySavedInSheet(
                                 singleLine = true,
                                 textStyle =
                                     TextStyle(
-                                        color = SpotifyColors.TextPrimary,
+                                        color = MetrofyColors.TextPrimary,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium,
                                     ),
-                                cursorBrush = SolidColor(SpotifyColors.Accent),
+                                cursorBrush = SolidColor(MetrofyColors.Accent),
                             )
                         }
                         Row(
@@ -389,7 +389,7 @@ fun SpotifySavedInSheet(
                             ) {
                                 Text(
                                     text = stringResource(Res.string.cancel),
-                                    color = SpotifyColors.TextSecondary,
+                                    color = MetrofyColors.TextSecondary,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
@@ -416,8 +416,8 @@ fun SpotifySavedInSheet(
                                 },
                                 enabled = canCreate,
                                 shape = RoundedCornerShape(50),
-                                color = if (canCreate) SpotifyColors.Accent else SpotifyColors.IconSubdued,
-                                contentColor = SpotifyColors.OnAccent,
+                                color = if (canCreate) MetrofyColors.Accent else MetrofyColors.IconSubdued,
+                                contentColor = MetrofyColors.OnAccent,
                             ) {
                                 Text(
                                     text = stringResource(Res.string.create_playlist),
@@ -434,7 +434,7 @@ fun SpotifySavedInSheet(
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(44.dp),
                 shape = RoundedCornerShape(8.dp),
-                color = SpotifyColors.Elevated,
+                color = MetrofyColors.Elevated,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -444,7 +444,7 @@ fun SpotifySavedInSheet(
                     Icon(
                         imageVector = MetrofyIcons.SearchOutline,
                         contentDescription = null,
-                        tint = SpotifyColors.TextSecondary,
+                        tint = MetrofyColors.TextSecondary,
                         modifier = Modifier.size(20.dp),
                     )
                     BasicTextField(
@@ -454,17 +454,17 @@ fun SpotifySavedInSheet(
                         singleLine = true,
                         textStyle =
                             TextStyle(
-                                color = SpotifyColors.TextPrimary,
+                                color = MetrofyColors.TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                        cursorBrush = SolidColor(SpotifyColors.Accent),
+                        cursorBrush = SolidColor(MetrofyColors.Accent),
                         decorationBox = { innerTextField ->
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
                                         text = stringResource(Res.string.search),
-                                        color = SpotifyColors.TextSecondary,
+                                        color = MetrofyColors.TextSecondary,
                                         fontSize = 14.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -479,7 +479,7 @@ fun SpotifySavedInSheet(
                             Icon(
                                 imageVector = MetrofyIcons.Close,
                                 contentDescription = stringResource(Res.string.clear),
-                                tint = SpotifyColors.TextSecondary,
+                                tint = MetrofyColors.TextSecondary,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -492,12 +492,12 @@ fun SpotifySavedInSheet(
             ) {
                 if (showLikedRow) {
                     item(key = "saved_in_liked_songs") {
-                        SpotifySavedInRow(
+                        MetrofySavedInRow(
                             title = likedTitle,
                             subtitle = pluralStringResource(Res.plurals.song_count, likedSongs.size, likedSongs.size),
                             selected = likedSelected,
                             onClick = { likedSelected = !likedSelected },
-                            artwork = { SpotifyLikedSongsCover(size = 48.dp, cornerRadius = 4.dp) },
+                            artwork = { MetrofyLikedSongsCover(size = 48.dp, cornerRadius = 4.dp) },
                         )
                     }
                 }
@@ -509,7 +509,7 @@ fun SpotifySavedInSheet(
                             ?: playlist.thumbnailUrl?.takeIf(String::isNotBlank)
                             ?: playlistPreviewCovers[playlist.id]
                     val isSelected = playlist.id in selectedPlaylistIds
-                    SpotifySavedInRow(
+                    MetrofySavedInRow(
                         title = playlist.name,
                         subtitle = pluralStringResource(Res.plurals.song_count, count, count),
                         selected = isSelected,
@@ -523,7 +523,7 @@ fun SpotifySavedInSheet(
                         },
                         artwork = {
                             if (!coverUrl.isNullOrBlank()) {
-                                SpotifyArtwork(
+                                MetrofyArtwork(
                                     url = coverUrl,
                                     modifier = Modifier.size(48.dp),
                                     shape = RoundedCornerShape(4.dp),
@@ -535,13 +535,13 @@ fun SpotifySavedInSheet(
                                         Modifier
                                             .size(48.dp)
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(SpotifyColors.Elevated),
+                                            .background(MetrofyColors.Elevated),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = MetrofyIcons.PlaylistNote,
                                         contentDescription = null,
-                                        tint = SpotifyColors.TextSecondary,
+                                        tint = MetrofyColors.TextSecondary,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
@@ -554,7 +554,7 @@ fun SpotifySavedInSheet(
                     item(key = "saved_in_empty") {
                         Text(
                             text = emptyPlaylistsLabel,
-                            color = SpotifyColors.TextSecondary,
+                            color = MetrofyColors.TextSecondary,
                             fontSize = 14.sp,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
                         )
@@ -562,7 +562,7 @@ fun SpotifySavedInSheet(
                 }
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = SpotifyColors.Divider)
+            HorizontalDivider(thickness = 0.5.dp, color = MetrofyColors.Divider)
 
             Box(
                 modifier =
@@ -608,8 +608,8 @@ fun SpotifySavedInSheet(
                     },
                     enabled = !isSaving,
                     shape = RoundedCornerShape(50),
-                    color = SpotifyColors.TextPrimary,
-                    contentColor = SpotifyColors.OnAccent,
+                    color = MetrofyColors.TextPrimary,
+                    contentColor = MetrofyColors.OnAccent,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
                     Box(
@@ -634,7 +634,7 @@ fun SpotifySavedInSheet(
 }
 
 @Composable
-private fun SpotifySavedInRow(
+private fun MetrofySavedInRow(
     title: String,
     subtitle: String,
     selected: Boolean,
@@ -654,7 +654,7 @@ private fun SpotifySavedInRow(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -662,25 +662,25 @@ private fun SpotifySavedInRow(
             )
             Text(
                 text = subtitle,
-                color = SpotifyColors.TextSecondary,
+                color = MetrofyColors.TextSecondary,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        SpotifySelectionCheckCircle(selected = selected)
+        MetrofySelectionCheckCircle(selected = selected)
     }
 }
 
 @Composable
-private fun SpotifySelectionCheckCircle(selected: Boolean) {
+private fun MetrofySelectionCheckCircle(selected: Boolean) {
     val circleColor by animateColorAsState(
-        targetValue = if (selected) SpotifyColors.Accent else Color.Transparent,
+        targetValue = if (selected) MetrofyColors.Accent else Color.Transparent,
         animationSpec = tween(durationMillis = 180),
         label = "selectionCircleColor",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (selected) SpotifyColors.Accent else SELECTION_OUTLINE,
+        targetValue = if (selected) MetrofyColors.Accent else SELECTION_OUTLINE,
         animationSpec = tween(durationMillis = 180),
         label = "selectionCircleBorder",
     )
@@ -706,7 +706,7 @@ private fun SpotifySelectionCheckCircle(selected: Boolean) {
         Icon(
             imageVector = MetrofyIcons.CheckMark,
             contentDescription = null,
-            tint = SpotifyColors.OnAccent,
+            tint = MetrofyColors.OnAccent,
             modifier =
                 Modifier
                     .size(14.dp)

@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -314,7 +315,12 @@ internal fun CrashButton(
         icon?.let {
             Icon(it, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
         }
-        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            label,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
     val sized = modifier.heightIn(min = ButtonDefaults.MediumContainerHeight).materialFocusOutline(ButtonDefaults.shape)
     if (tonal) {

@@ -2,6 +2,7 @@
 
 package com.metrolist.shared.playlistimport
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,18 +51,25 @@ import com.metrolist.shared.generated.resources.import_error_resolution_failed
 import com.metrolist.shared.generated.resources.import_error_track_limit
 import com.metrolist.shared.generated.resources.import_error_unsupported_playlist_entries
 import com.metrolist.shared.generated.resources.import_error_youtube_dedicated_flow
+import com.metrolist.shared.generated.resources.import_eta_minutes
+import com.metrolist.shared.generated.resources.import_eta_seconds
+import com.metrolist.shared.generated.resources.import_open_playlist
 import com.metrolist.shared.generated.resources.import_pending_resume
 import com.metrolist.shared.generated.resources.import_status_completed
-import com.metrolist.shared.generated.resources.import_status_cooling_down
+import com.metrolist.shared.generated.resources.import_status_cooling_down_countdown
+import com.metrolist.shared.generated.resources.import_status_cooling_down_saved
 import com.metrolist.shared.generated.resources.import_status_failed
 import com.metrolist.shared.generated.resources.import_status_fetching_metadata
 import com.metrolist.shared.generated.resources.import_status_fetching_tracks
+import com.metrolist.shared.generated.resources.import_status_matching_tracks_eta
 import com.metrolist.shared.generated.resources.import_status_matching_tracks_short
 import com.metrolist.shared.generated.resources.import_status_paused_network
 import com.metrolist.shared.generated.resources.import_status_paused_rate_limit
 import com.metrolist.shared.generated.resources.import_status_paused_rate_limit_in
 import com.metrolist.shared.generated.resources.import_status_paused_youtube_unavailable
 import com.metrolist.shared.generated.resources.import_status_paused_youtube_unavailable_in
+import com.metrolist.shared.generated.resources.import_status_saved_progress
+import com.metrolist.shared.generated.resources.import_status_saved_progress_eta
 import com.metrolist.shared.generated.resources.import_status_saving_tracks
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -69,6 +77,13 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
+
+fun formatImportCountdown(remainingSeconds: Int): String =
+    if (remainingSeconds >= 60) {
+        "${remainingSeconds / 60}:${(remainingSeconds % 60).toString().padStart(2, '0')}"
+    } else {
+        "${remainingSeconds}s"
+    }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -106,12 +121,28 @@ fun PlaylistImportProgressCard(
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null,
     onResumePaused: ((ImportProgressState.Paused) -> Unit)? = null,
+    onOpenPlaylist: ((String) -> Unit)? = null,
 ) {
     val current by PlaylistImportStatusManager.activeImport.collectAsState()
     val importInfo = current ?: return
     val terminal = !importInfo.isRunning
     val failed = importInfo.state is ImportProgressState.Failed
     val pausedState = importInfo.state as? ImportProgressState.Paused
+    val openablePlaylistId =
+        when (val state = importInfo.state) {
+            is ImportProgressState.ResolvingTracks -> state.playlistId?.takeIf { state.savedCount > 0 }
+            is ImportProgressState.CoolingDown -> state.playlistId?.takeIf { state.savedCount > 0 }
+            is ImportProgressState.SavingToLibrary -> state.playlistId?.takeIf { state.saved > 0 }
+            is ImportProgressState.Paused -> state.playlistId?.takeIf { state.importedTracks > 0 }
+            is ImportProgressState.Completed -> state.playlistId?.takeIf { state.importedTracks > 0 }
+            else -> null
+        }
+    val openPlaylistAction =
+        if (openablePlaylistId != null && onOpenPlaylist != null) {
+            { onOpenPlaylist(openablePlaylistId) }
+        } else {
+            null
+        }
     var nowEpochMs by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
 
     LaunchedEffect(importInfo.id, importInfo.state) {
@@ -121,9 +152,10 @@ fun PlaylistImportProgressCard(
         }
     }
 
-    LaunchedEffect(importInfo.id, importInfo.state) {
+    val countdownActive = importInfo.state is ImportProgressState.CoolingDown || importInfo.state is ImportProgressState.Paused
+    LaunchedEffect(importInfo.id, countdownActive) {
         nowEpochMs = Clock.System.now().toEpochMilliseconds()
-        if (importInfo.state is ImportProgressState.CoolingDown || importInfo.state is ImportProgressState.Paused) {
+        if (countdownActive) {
             while (true) {
                 delay(1000.milliseconds)
                 nowEpochMs = Clock.System.now().toEpochMilliseconds()
@@ -138,7 +170,16 @@ fun PlaylistImportProgressCard(
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .then(
+                            if (openPlaylistAction != null) {
+                                Modifier.clickable(onClick = openPlaylistAction)
+                            } else {
+                                Modifier
+                            },
+                        ),
             )
             if (pausedState != null && onResumePaused != null) {
                 TextButton(
@@ -146,6 +187,14 @@ fun PlaylistImportProgressCard(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     Text(stringResource(Res.string.import_pending_resume))
+                }
+            }
+            if (openPlaylistAction != null && pausedState == null) {
+                TextButton(
+                    onClick = openPlaylistAction,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(stringResource(Res.string.import_open_playlist))
                 }
             }
             IconButton(
@@ -172,7 +221,7 @@ fun PlaylistImportProgressCard(
             text = importInfo.state.statusText(nowEpochMs),
             style = MaterialTheme.typography.labelSmall,
             color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (importInfo.state is ImportProgressState.Cancelled) Int.MAX_VALUE else 2,
+            maxLines = if (importInfo.state is ImportProgressState.Cancelled) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -256,12 +305,44 @@ private fun ImportProgressState.statusText(nowEpochMs: Long): String =
         }
 
         is ImportProgressState.ResolvingTracks -> {
-            stringResource(Res.string.import_status_matching_tracks_short, resolved, total)
+            val etaSeconds = estimatedRemainingSeconds
+            val etaText =
+                if (etaSeconds != null && etaSeconds > 0) {
+                    if (etaSeconds >= 60) {
+                        stringResource(Res.string.import_eta_minutes, ((etaSeconds + 30) / 60).coerceAtLeast(1))
+                    } else {
+                        stringResource(Res.string.import_eta_seconds, etaSeconds)
+                    }
+                } else {
+                    null
+                }
+            when {
+                savedCount > 0 && etaText != null -> {
+                    stringResource(Res.string.import_status_saved_progress_eta, savedCount, total, etaText)
+                }
+
+                savedCount > 0 -> {
+                    stringResource(Res.string.import_status_saved_progress, savedCount, total)
+                }
+
+                etaText != null -> {
+                    stringResource(Res.string.import_status_matching_tracks_eta, resolved, total, etaText)
+                }
+
+                else -> {
+                    stringResource(Res.string.import_status_matching_tracks_short, resolved, total)
+                }
+            }
         }
 
         is ImportProgressState.CoolingDown -> {
-            val remainingSeconds = ((resumeAtEpochMs - nowEpochMs) / 1000L).coerceAtLeast(1L).toInt()
-            stringResource(Res.string.import_status_cooling_down, remainingSeconds)
+            val remainingSeconds = (((resumeAtEpochMs - nowEpochMs).coerceAtLeast(0L) + 999L) / 1000L).toInt().coerceAtLeast(1)
+            val countdown = formatImportCountdown(remainingSeconds)
+            if (savedCount > 0) {
+                stringResource(Res.string.import_status_cooling_down_saved, savedCount, countdown)
+            } else {
+                stringResource(Res.string.import_status_cooling_down_countdown, countdown)
+            }
         }
 
         is ImportProgressState.SavingToLibrary -> {

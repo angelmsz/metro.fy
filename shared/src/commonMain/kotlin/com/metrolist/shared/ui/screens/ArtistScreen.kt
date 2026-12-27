@@ -182,7 +182,7 @@ import com.metrolist.shared.ui.components.squareArtworkSlot
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.artworkMenuActions
 import com.metrolist.shared.ui.menu.onSecondaryClick
-import com.metrolist.shared.ui.metrofy.SpotifyArtistScreen
+import com.metrolist.shared.ui.metrofy.MetrofyArtistScreen
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.AlbumArtworkSource
 import com.metrolist.shared.ui.navigation.ContentMaxWidth
@@ -265,7 +265,7 @@ fun ArtistScreen(
         }
     val state = listState ?: rememberLazyListState()
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyArtistScreen(
+        MetrofyArtistScreen(
             artist = artist ?: initialArtist,
             isPlaceholder = artist == null,
             initialArtistName = initialArtistName,

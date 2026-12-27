@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.provider.MediaStore
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -170,6 +171,7 @@ import com.metrolist.android.LocalPlayerExpandedOrExpanding
 import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.LocalStartupPresentation
 import com.metrolist.android.MainActivity
+import com.metrolist.android.R
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.extensions.findActivity
 import com.metrolist.android.locale.AppLocale
@@ -194,7 +196,8 @@ import com.metrolist.android.ui.components.calculateMiniPlayerInsets
 import com.metrolist.android.ui.components.calculateNavigationContentInset
 import com.metrolist.android.ui.components.shouldUseDesktopCaption
 import com.metrolist.android.ui.components.shouldUseDesktopMiniPlayer
-import com.metrolist.android.ui.metrofy.AndroidSpotifyProfileHost
+import com.metrolist.android.ui.download.toTrackDownloadStates
+import com.metrolist.android.ui.metrofy.AndroidMetrofyProfileHost
 import com.metrolist.android.ui.player.AndroidPlayerPlatform
 import com.metrolist.android.ui.screens.AboutArtistScreen
 import com.metrolist.android.ui.screens.AlbumScreen
@@ -247,6 +250,7 @@ import com.metrolist.shared.constants.ModernMiniPlayerBottomSpacing
 import com.metrolist.shared.constants.WideNavigationRailCollapsedWidth
 import com.metrolist.shared.constants.modernMiniPlayerHeight
 import com.metrolist.shared.db.MusicDatabase
+import com.metrolist.shared.db.entities.PlaylistEntity
 import com.metrolist.shared.db.isHistoryPlaylistId
 import com.metrolist.shared.deviceconnect.DeviceConnectPairingHost
 import com.metrolist.shared.generated.resources.Res
@@ -330,9 +334,10 @@ import com.metrolist.shared.ui.menu.LocalContextMenuAnchor
 import com.metrolist.shared.ui.menu.contextMenuAnchor
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
-import com.metrolist.shared.ui.metrofy.LocalSpotifyCreateVisible
-import com.metrolist.shared.ui.metrofy.LocalSpotifyOpenIntegrations
-import com.metrolist.shared.ui.metrofy.LocalSpotifyOpenPlaylist
+import com.metrolist.shared.ui.metrofy.LocalMetrofyCreateVisible
+import com.metrolist.shared.ui.metrofy.LocalMetrofyOpenIntegrations
+import com.metrolist.shared.ui.metrofy.LocalMetrofyOpenPlaylist
+import com.metrolist.shared.ui.metrofy.LocalTrackDownloadStates
 import com.metrolist.shared.ui.mobile.rememberSongsPlaylistAdder
 import com.metrolist.shared.ui.navigation.AdaptiveFormFactor
 import com.metrolist.shared.ui.navigation.AdaptiveHeightBreakpoint
@@ -372,6 +377,7 @@ import com.metrolist.shared.utils.parseYouTubeStartPositionMs
 import com.metrolist.shared.utils.parseYouTubeUrl
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -552,6 +558,7 @@ fun MetrolistApp(
             )
         }
         var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
+        var autoOpenSpotifyImport by remember { mutableStateOf(false) }
         var pendingCancelAllDownloads by rememberSaveable { mutableStateOf(false) }
         var continuePlaybackPromptHandled by rememberSaveable { mutableStateOf(false) }
         var showContinuePlaybackPrompt by rememberSaveable { mutableStateOf(false) }
@@ -748,6 +755,12 @@ fun MetrolistApp(
         PlaylistSaveFeedback(snackbarHostState)
         val addToPlaylist = rememberSongsPlaylistAdder(database)
         val downloadRequests by downloadManager.requests.collectAsState()
+        val trackDownloadStates by
+            remember(downloadManager) {
+                downloadManager.requests
+                    .map { it.toTrackDownloadStates() }
+                    .distinctUntilChanged()
+            }.collectAsState(initial = emptyMap())
 
         val currentSong by playerConnection.currentSong.collectAsState(initial = null)
         val isPlaying by playerConnection.isPlaying.collectAsState()
@@ -993,6 +1006,7 @@ fun MetrolistApp(
             LocalNavigationContainerState provides navigator.state.containers,
             LocalPlaybackController provides playbackController,
             LocalDownloadedSongIds provides downloadedSongIds,
+            LocalTrackDownloadStates provides trackDownloadStates,
             LocalPlayerConnection provides playerConnection,
             LocalPlayerSession provides playerConnection,
             LocalPlayerPlatform provides playerPlatform,
@@ -1001,9 +1015,9 @@ fun MetrolistApp(
             LocalContextMenuAnchor provides menuAnchor,
             LocalMouseScrollFactors provides rememberMouseScrollFactors(),
             LocalPlaylistAdder provides addToPlaylist,
-            LocalSpotifyCreateVisible provides spotifyCreateVisible,
-            LocalSpotifyOpenPlaylist provides { id: String -> navigator.navigate(Screen.Playlist(id)) },
-            LocalSpotifyOpenIntegrations provides { navigator.navigate(Screen.Integrations) },
+            LocalMetrofyCreateVisible provides spotifyCreateVisible,
+            LocalMetrofyOpenPlaylist provides { id: String -> navigator.navigate(Screen.Playlist(id)) },
+            LocalMetrofyOpenIntegrations provides { navigator.navigate(Screen.Integrations) },
         ) {
             val appAccountButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                 val accountName = authManager.accountName
@@ -1324,6 +1338,7 @@ fun MetrolistApp(
                             }
 
                             is IncomingDestination.PlaylistImport -> {
+                                if (destination.autoOpenSpotify) autoOpenSpotifyImport = true
                                 navigator.navigate(Screen.PlaylistImport)
                                 destination.resultMessage?.let { message ->
                                     coroutineScope.launch { snackbarHostState.showSnackbar(message) }
@@ -1377,7 +1392,7 @@ fun MetrolistApp(
                         }
                     }
 
-                    AndroidSpotifyProfileHost(
+                    AndroidMetrofyProfileHost(
                         enabled = Settings.shared.spotifyUiEnabled,
                         authManager = authManager,
                         database = database,
@@ -1489,20 +1504,28 @@ fun MetrolistApp(
                                                 if (!pendingId.isNullOrBlank()) {
                                                     PendingImportStore.get(pendingId)
                                                 } else {
-                                                    PendingImportStore.list().firstOrNull {
-                                                        it.playlistTitle == paused.playlistTitle
-                                                    }
+                                                    PendingImportStore.findMostAdvancedMatch(
+                                                        null,
+                                                        paused.playlistTitle,
+                                                    )
                                                 }
                                             if (snapshot != null) {
                                                 if (!AndroidPlaylistImportTransfer.isRunning()) {
                                                     coroutineScope.launch(Dispatchers.Main.immediate) {
-                                                        val _ =
+                                                        val result =
                                                             AndroidPlaylistImportTransfer.resumePending(
                                                                 context,
                                                                 database,
                                                                 PlaylistImportManager(database, GlobalYouTubeRepository.instance),
                                                                 snapshot,
                                                             )
+                                                        val error = result.exceptionOrNull()
+                                                        if (error != null && error !is CancellationException) {
+                                                            val message =
+                                                                error.message?.takeIf(String::isNotBlank)
+                                                                    ?: context.getString(R.string.import_resume_failed)
+                                                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                                        }
                                                     }
                                                 }
                                             } else {
@@ -1510,6 +1533,13 @@ fun MetrolistApp(
                                                     PlaylistImportStatusManager::dismiss,
                                                 )
                                                 navigator.navigate(Screen.BackupRestore)
+                                            }
+                                        },
+                                        onOpenPlaylist = { playlistId ->
+                                            if (playlistId == PlaylistEntity.LIKED_PLAYLIST_ID || playlistId == "favorites") {
+                                                navigator.navigate(Screen.AutoPlaylist("liked"))
+                                            } else {
+                                                navigator.navigate(Screen.Playlist(playlistId))
                                             }
                                         },
                                     )
@@ -1766,6 +1796,8 @@ fun MetrolistApp(
                                                                 { pendingSearchQuery = null },
                                                                 { pendingCancelAllDownloads },
                                                                 { pendingCancelAllDownloads = false },
+                                                                { autoOpenSpotifyImport },
+                                                                { autoOpenSpotifyImport = it },
                                                                 floatingActionsBottomInset,
                                                                 homeScrollToTopEvents,
                                                                 libraryScrollToTopEvents,
@@ -2279,6 +2311,7 @@ sealed class IncomingDestination {
 
     data class PlaylistImport(
         val resultMessage: String?,
+        val autoOpenSpotify: Boolean = false,
     ) : IncomingDestination()
 
     data class Updates(
@@ -2372,7 +2405,10 @@ fun Intent.toIncomingDestination(): IncomingDestination? {
         }
 
         MainActivity.ACTION_PLAYLIST_IMPORT -> {
-            IncomingDestination.PlaylistImport(getStringExtra(MainActivity.EXTRA_IMPORT_RESULT_MESSAGE))
+            IncomingDestination.PlaylistImport(
+                resultMessage = getStringExtra(MainActivity.EXTRA_IMPORT_RESULT_MESSAGE),
+                autoOpenSpotify = getBooleanExtra(MainActivity.EXTRA_AUTO_OPEN_SPOTIFY, false),
+            )
         }
 
         MainActivity.ACTION_DOWNLOADS -> {
@@ -2528,6 +2564,8 @@ fun getEntryProvider(
     onSearchQueryConsumed: () -> Unit,
     pendingCancelAllDownloads: () -> Boolean,
     onCancelAllDownloadsPromptShown: () -> Unit,
+    autoOpenSpotifyImport: () -> Boolean,
+    onAutoOpenSpotifyImportChange: (Boolean) -> Unit,
     floatingActionsBottomInset: State<Dp>,
     homeScrollToTopEvents: SharedFlow<Long>,
     libraryScrollToTopEvents: SharedFlow<Long>,
@@ -2613,6 +2651,10 @@ fun getEntryProvider(
                 onNavigateToPlaylist = { id, thumbnail -> navigator.navigate(Screen.Playlist(id, thumbnailHint = thumbnail)) },
                 onNavigateToPodcast = { podcastId -> navigator.navigate(Screen.Podcast(podcastId)) },
                 onNavigateToPlaylistImport = { navigator.navigate(Screen.PlaylistImport) },
+                onNavigateToSpotifyImport = {
+                    onAutoOpenSpotifyImportChange(true)
+                    navigator.navigate(Screen.PlaylistImport)
+                },
                 onNavigateToSettings = { navigator.navigate(Screen.Settings) },
                 onNavigateToAutoPlaylist = { type ->
                     // Keep podcast auto playlists on the Library stack so Back returns to the podcast library.
@@ -2836,7 +2878,11 @@ fun getEntryProvider(
         }
 
         entry<Screen.PlaylistImport>(metadata = navTabMetadata) {
-            PlaylistImportScreen(onNavigateBack = { navigator.goBack() })
+            PlaylistImportScreen(
+                onNavigateBack = { navigator.goBack() },
+                autoOpenSpotify = autoOpenSpotifyImport(),
+                onAutoOpenSpotifyConsumed = { onAutoOpenSpotifyImportChange(false) },
+            )
         }
 
         entry<Screen.AndroidAuto>(metadata = navTabMetadata) {

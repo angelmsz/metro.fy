@@ -402,6 +402,47 @@ class TrackMatchScorerTest {
         }
 
     @Test
+    fun rateLimitControllerCutsRateOnBlockAndStaysCappedInSameSession() =
+        runBlocking {
+            val clock = AtomicLong(1_000_000L)
+            val controller =
+                ImportRateLimitController(
+                    nowMs = { clock.get() },
+                    delayMs = { ms -> clock.addAndGet(ms) },
+                    jitterMs = { _, _ -> 0L },
+                    isNetworkConnected = { true },
+                )
+
+            val initialRate = controller.currentRatePerSecond
+            val failure =
+                runCatching {
+                    controller.execute(priority = ImportPriority.MANUAL, maxAttempts = 1) {
+                        throw IllegalStateException("HTTP 403 Forbidden")
+                    }
+                }.exceptionOrNull()
+            assertTrue(failure != null)
+            assertTrue("Rate should drop immediately on 403", controller.currentRatePerSecond < initialRate)
+            assertEquals(ImportRateLimitController.MIN_CONCURRENCY, controller.currentConcurrency)
+            assertEquals(ImportRateLimitController.CircuitState.OPEN, controller.currentState)
+            assertTrue(controller.isLockedAfterBlock)
+
+            assertEquals("recovered", controller.execute { "recovered" })
+            assertEquals(ImportRateLimitController.CircuitState.CLOSED, controller.currentState)
+            assertTrue(
+                controller.currentRatePerSecond <= ImportRateLimitController.POST_BLOCK_MAX_RATE_PER_SEC + 1e-9,
+            )
+
+            repeat(ImportRateLimitController.RAMP_SUCCESS_THRESHOLD * 3) {
+                assertEquals("ok", controller.execute { "ok" })
+            }
+            assertTrue(
+                "Rate must stay capped after a block in the same session, got ${controller.currentRatePerSecond}",
+                controller.currentRatePerSecond <= ImportRateLimitController.POST_BLOCK_MAX_RATE_PER_SEC + 1e-9,
+            )
+            assertEquals(ImportRateLimitController.MIN_CONCURRENCY, controller.currentConcurrency)
+        }
+
+    @Test
     fun transientErrorClassifierDetectsHttpCodesNetworkUnavailableAndNestedCauses() {
         val controller = ImportRateLimitController()
 

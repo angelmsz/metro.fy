@@ -71,7 +71,7 @@ import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.theme.rememberArtworkSeedColor
 import org.jetbrains.compose.resources.stringResource
 
-object SpotifyColors {
+object MetrofyColors {
     val Background = Color(0xFF121212)
     val Surface = Color(0xFF1F1F1F)
     val SheetBackground = Color(0xFF1F1F1F)
@@ -95,61 +95,77 @@ object SpotifyColors {
     val SearchFieldHint = Color(0xFF5A5A5A)
 }
 
-val SpotifyDarkColorScheme =
+val MetrofyDarkColorScheme =
     darkColorScheme(
-        primary = SpotifyColors.Accent,
-        onPrimary = SpotifyColors.OnAccent,
-        primaryContainer = SpotifyColors.Accent,
-        onPrimaryContainer = SpotifyColors.OnAccent,
-        secondary = SpotifyColors.Accent,
-        onSecondary = SpotifyColors.OnAccent,
-        secondaryContainer = SpotifyColors.Elevated,
-        onSecondaryContainer = SpotifyColors.TextPrimary,
-        tertiary = SpotifyColors.TextSecondary,
-        onTertiary = SpotifyColors.Background,
-        background = SpotifyColors.Background,
-        onBackground = SpotifyColors.TextPrimary,
-        surface = SpotifyColors.Background,
-        onSurface = SpotifyColors.TextPrimary,
-        surfaceVariant = SpotifyColors.Surface,
-        onSurfaceVariant = SpotifyColors.TextSecondary,
-        surfaceDim = SpotifyColors.Background,
-        surfaceBright = SpotifyColors.Elevated,
-        surfaceContainerLowest = SpotifyColors.Background,
-        surfaceContainerLow = SpotifyColors.Surface,
-        surfaceContainer = SpotifyColors.Surface,
-        surfaceContainerHigh = SpotifyColors.Elevated,
-        surfaceContainerHighest = SpotifyColors.Elevated,
-        outline = SpotifyColors.IconSubdued,
-        outlineVariant = SpotifyColors.Divider,
-        error = SpotifyColors.Negative,
+        primary = MetrofyColors.Accent,
+        onPrimary = MetrofyColors.OnAccent,
+        primaryContainer = Color(0xFF193524),
+        onPrimaryContainer = MetrofyColors.Accent,
+        secondary = MetrofyColors.Accent,
+        onSecondary = MetrofyColors.OnAccent,
+        secondaryContainer = MetrofyColors.Elevated,
+        onSecondaryContainer = MetrofyColors.TextPrimary,
+        tertiary = MetrofyColors.TextSecondary,
+        onTertiary = MetrofyColors.Background,
+        background = MetrofyColors.Background,
+        onBackground = MetrofyColors.TextPrimary,
+        surface = MetrofyColors.Background,
+        onSurface = MetrofyColors.TextPrimary,
+        surfaceVariant = MetrofyColors.Surface,
+        onSurfaceVariant = MetrofyColors.TextSecondary,
+        surfaceDim = MetrofyColors.Background,
+        surfaceBright = MetrofyColors.Elevated,
+        surfaceContainerLowest = MetrofyColors.Background,
+        surfaceContainerLow = MetrofyColors.SheetBackground,
+        surfaceContainer = Color(0xFF181818),
+        surfaceContainerHigh = MetrofyColors.Surface,
+        surfaceContainerHighest = MetrofyColors.Elevated,
+        outline = MetrofyColors.IconSubdued,
+        outlineVariant = MetrofyColors.Divider,
+        error = MetrofyColors.Negative,
         onError = Color.White,
     )
 
 @Composable
-fun rememberSpotifyHeaderColors(url: String?): List<Color> {
-    val seed = rememberArtworkSeedColor(url) ?: SpotifyColors.Elevated
+fun rememberMetrofyHeaderColors(url: String?): List<Color> {
+    val seed = rememberArtworkSeedColor(url) ?: MetrofyColors.Elevated
     return remember(seed) {
         listOf(
             lerp(seed, Color.Black, 0.25f),
-            lerp(seed, SpotifyColors.Background, 0.72f),
-            SpotifyColors.Background,
+            lerp(seed, MetrofyColors.Background, 0.72f),
+            MetrofyColors.Background,
         )
     }
 }
 
 @Composable
-fun rememberSpotifyHeaderBrush(url: String?): Brush = Brush.verticalGradient(rememberSpotifyHeaderColors(url))
+fun rememberMetrofyHeaderBrush(url: String?): Brush = Brush.verticalGradient(rememberMetrofyHeaderColors(url))
 
 @Composable
-fun SpotifyArtwork(
+fun MetrofySheetDragHandle(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MetrofyColors.SheetHandle),
+        )
+    }
+}
+
+@Composable
+fun MetrofyArtwork(
     url: String?,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(6.dp),
     contentDescription: String? = null,
 ) {
     Box(
-        modifier = modifier.clip(shape).background(SpotifyColors.Elevated),
+        modifier = modifier.clip(shape).background(MetrofyColors.Elevated),
     ) {
         if (!url.isNullOrBlank()) {
             AsyncImage(
@@ -163,12 +179,12 @@ fun SpotifyArtwork(
 }
 
 @Composable
-fun SpotifyIconButton(
+fun MetrofyIconButton(
     icon: ImageVector,
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color = SpotifyColors.TextPrimary,
+    tint: Color = MetrofyColors.TextPrimary,
     iconSize: Dp = 24.dp,
     enabled: Boolean = true,
 ) {
@@ -188,13 +204,13 @@ fun SpotifyIconButton(
 }
 
 @Composable
-fun SpotifyCircleButton(
+fun MetrofyCircleButton(
     icon: ImageVector,
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    background: Color = SpotifyColors.Accent,
-    tint: Color = SpotifyColors.OnAccent,
+    background: Color = MetrofyColors.Accent,
+    tint: Color = MetrofyColors.OnAccent,
     size: Dp = 56.dp,
     iconSize: Dp = 28.dp,
     enabled: Boolean = true,
@@ -219,7 +235,7 @@ fun SpotifyCircleButton(
 }
 
 @Composable
-fun SpotifySaveToggleButton(
+fun MetrofySaveToggleButton(
     isSaved: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -244,9 +260,9 @@ fun SpotifySaveToggleButton(
         Surface(
             modifier = Modifier.size(circleSize),
             shape = CircleShape,
-            color = if (isSaved) SpotifyColors.Accent else Color.Transparent,
-            contentColor = if (isSaved) SpotifyColors.OnAccent else SpotifyColors.TextSecondary,
-            border = if (isSaved) null else BorderStroke(1.5.dp, SpotifyColors.TextSecondary),
+            color = if (isSaved) MetrofyColors.Accent else Color.Transparent,
+            contentColor = if (isSaved) MetrofyColors.OnAccent else MetrofyColors.TextSecondary,
+            border = if (isSaved) null else BorderStroke(1.5.dp, MetrofyColors.TextSecondary),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -260,14 +276,14 @@ fun SpotifySaveToggleButton(
 }
 
 @Composable
-fun SpotifyFilterChip(
+fun MetrofyFilterChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val background = if (selected) SpotifyColors.Accent else SpotifyColors.ChipUnselected
-    val content = if (selected) SpotifyColors.OnAccent else SpotifyColors.TextPrimary
+    val background = if (selected) MetrofyColors.Accent else MetrofyColors.ChipUnselected
+    val content = if (selected) MetrofyColors.OnAccent else MetrofyColors.TextPrimary
     Surface(
         onClick = onClick,
         modifier = modifier.heightIn(min = 32.dp),
@@ -291,20 +307,20 @@ fun SpotifyFilterChip(
 }
 
 @Composable
-fun SpotifyExplicitBadge(modifier: Modifier = Modifier) {
+fun MetrofyExplicitBadge(modifier: Modifier = Modifier) {
     val description = stringResource(Res.string.explicit)
     Box(
         modifier =
             modifier
                 .size(14.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(SpotifyColors.ExplicitBadge)
+                .background(MetrofyColors.ExplicitBadge)
                 .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = stringResource(Res.string.spotify_explicit_badge),
-            color = SpotifyColors.Background,
+            color = MetrofyColors.Background,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             lineHeight = 9.sp,
@@ -314,7 +330,7 @@ fun SpotifyExplicitBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SpotifyActiveDot(
+fun MetrofyActiveDot(
     visible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -323,15 +339,15 @@ fun SpotifyActiveDot(
             modifier
                 .size(4.dp)
                 .clip(CircleShape)
-                .background(if (visible) SpotifyColors.Accent else Color.Transparent),
+                .background(if (visible) MetrofyColors.Accent else Color.Transparent),
     )
 }
 
 @Composable
-fun SpotifyNowPlayingBars(
+fun MetrofyNowPlayingBars(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
-    color: Color = SpotifyColors.Accent,
+    color: Color = MetrofyColors.Accent,
 ) {
     val barHeights =
         if (isPlaying) {
@@ -389,7 +405,7 @@ fun SpotifyNowPlayingBars(
 }
 
 @Composable
-fun SpotifyLikedSongsCover(
+fun MetrofyLikedSongsCover(
     size: Dp,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 4.dp,
@@ -420,21 +436,21 @@ fun SpotifyLikedSongsCover(
 }
 
 @Composable
-fun SpotifySearchFieldContainer(
+fun MetrofySearchFieldContainer(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(6.dp),
-        color = SpotifyColors.SearchField,
-        contentColor = SpotifyColors.SearchFieldText,
+        color = MetrofyColors.SearchField,
+        contentColor = MetrofyColors.SearchFieldText,
     ) {
         Box(contentAlignment = Alignment.CenterStart) { content() }
     }
 }
 
-fun YTItem.spotifySubtitle(): String =
+fun YTItem.metrofySubtitle(): String =
     when (this) {
         is SongItem -> artists.joinToString(", ") { it.displayName }
         is AlbumItem -> artists.joinToString(", ") { it.displayName }
@@ -443,19 +459,19 @@ fun YTItem.spotifySubtitle(): String =
         else -> ""
     }
 
-fun YTItem.spotifyArtworkShape(): Shape = if (this is ArtistItem) CircleShape else RoundedCornerShape(6.dp)
+fun YTItem.metrofyArtworkShape(): Shape = if (this is ArtistItem) CircleShape else RoundedCornerShape(6.dp)
 
-fun YTItem.spotifyArtworkUrl(): String? = displayThumbnailUrl
+fun YTItem.metrofyArtworkUrl(): String? = displayThumbnailUrl
 
 @Composable
-fun SpotifySectionHeader(
+fun MetrofySectionHeader(
     title: String,
     modifier: Modifier = Modifier,
 ) {
     Text(
         text = title,
         modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp),
-        color = SpotifyColors.TextPrimary,
+        color = MetrofyColors.TextPrimary,
         fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.5).sp,
@@ -466,7 +482,7 @@ fun SpotifySectionHeader(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SpotifyListItem(
+fun MetrofyListItem(
     title: String,
     subtitle: String,
     artworkUrl: String?,
@@ -475,7 +491,7 @@ fun SpotifyListItem(
     onLongClick: (() -> Unit)? = null,
     circular: Boolean = false,
     isExplicit: Boolean = false,
-    titleColor: Color = SpotifyColors.TextPrimary,
+    titleColor: Color = MetrofyColors.TextPrimary,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -486,7 +502,7 @@ fun SpotifyListItem(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SpotifyArtwork(
+        MetrofyArtwork(
             url = artworkUrl,
             modifier = Modifier.size(48.dp),
             shape = if (circular) CircleShape else RoundedCornerShape(4.dp),
@@ -507,12 +523,12 @@ fun SpotifyListItem(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     if (isExplicit) {
-                        SpotifyExplicitBadge()
+                        MetrofyExplicitBadge()
                     }
                     if (subtitle.isNotBlank()) {
                         Text(
                             text = subtitle,
-                            color = SpotifyColors.TextSecondary,
+                            color = MetrofyColors.TextSecondary,
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -526,6 +542,6 @@ fun SpotifyListItem(
 }
 
 @Composable
-fun SpotifyHorizontalSectionTitle(title: String) {
-    SpotifySectionHeader(title = title)
+fun MetrofyHorizontalSectionTitle(title: String) {
+    MetrofySectionHeader(title = title)
 }

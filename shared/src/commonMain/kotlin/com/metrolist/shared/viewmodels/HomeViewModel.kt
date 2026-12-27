@@ -45,7 +45,7 @@ import com.metrolist.shared.model.isQuickPicksSection
 import com.metrolist.shared.model.mergeAndDeduplicateHomeSections
 import com.metrolist.shared.model.toSongItem
 import com.metrolist.shared.model.withoutRegionalCharts
-import com.metrolist.shared.recommendations.SpotifyRecommendationEngine
+import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
 import com.metrolist.shared.settings.AiSlopBlocklist
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.HiddenHomeItems
@@ -751,7 +751,7 @@ class HomeViewModel(
             scope.launch(Dispatchers.Default) {
                 val releases =
                     try {
-                        SpotifyRecommendationEngine.default.loadNewReleases(database, forceRefresh = forceRefresh)
+                        MetrofyRecommendationEngine.default.loadNewReleases(database, forceRefresh = forceRefresh)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {

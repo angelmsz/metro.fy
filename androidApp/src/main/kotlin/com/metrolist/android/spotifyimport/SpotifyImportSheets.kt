@@ -33,7 +33,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,10 +49,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.metrolist.android.R
 import com.metrolist.android.ui.component.TaskBottomSheet
+import com.metrolist.android.ui.metrofy.MetrofyPreviewPlayButton
+import com.metrolist.android.ui.metrofy.rememberMetrofyTrackPreviewPlayer
+import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.clear
 import com.metrolist.shared.generated.resources.continue_action
+import com.metrolist.shared.generated.resources.import_before_start_info
+import com.metrolist.shared.generated.resources.import_duration_approx_minutes
+import com.metrolist.shared.generated.resources.import_duration_approx_seconds
 import com.metrolist.shared.generated.resources.import_provider_spotify
 import com.metrolist.shared.generated.resources.import_review_playlists
 import com.metrolist.shared.generated.resources.select_all
@@ -62,13 +70,19 @@ import com.metrolist.shared.generated.resources.spotify_playlist_track_count
 import com.metrolist.shared.generated.resources.spotify_preview_summary
 import com.metrolist.shared.generated.resources.spotify_selected_playlist_count
 import com.metrolist.shared.generated.resources.spotify_track_limit_warning
+import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.spotifyimport.SpotifyImportManager
+import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.ui.components.ExpressiveFilterChip
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import meow.nyx.spotlib.PlaylistMeta
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource as androidStringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,8 +219,16 @@ internal fun SpotifyPlaylistPreviewSheet(
     onContinue: () -> Unit,
 ) {
     val resources = LocalResources.current
+    val previewPlayer = rememberMetrofyTrackPreviewPlayer()
+    val database: MusicDatabase = koinInject()
+    val playlistImportManager =
+        remember(database) {
+            PlaylistImportManager(database, GlobalYouTubeRepository.instance)
+        }
+    val resolvedPreviewSongs = remember { ConcurrentHashMap<String, PreviewSongCacheEntry>() }
     val selectedPlaylist = playlists.firstOrNull { it.uri == selectedPlaylistUri } ?: playlists.first()
     val totalTracks = playlists.sumOf { it.tracks.size }
+    LaunchedEffect(selectedPlaylist.uri) { previewPlayer.stop() }
     TaskBottomSheet(
         title =
             title
@@ -221,8 +243,28 @@ internal fun SpotifyPlaylistPreviewSheet(
                 pluralStringResource(Res.plurals.spotify_playlist_count, playlists.size, playlists.size),
                 pluralStringResource(Res.plurals.spotify_playlist_track_count, totalTracks, totalTracks),
             ),
-        onDismissRequest = onBack,
+        onDismissRequest = {
+            previewPlayer.stop()
+            onBack()
+        },
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            Text(
+                text =
+                    stringResource(
+                        Res.string.import_before_start_info,
+                        totalTracks,
+                        estimateImportDurationText(totalTracks),
+                    ),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
         if (playlists.size > 1) {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -232,7 +274,10 @@ internal fun SpotifyPlaylistPreviewSheet(
                 items(playlists, key = SpotifyImportManager.LoadedPlaylist::uri) { playlist ->
                     ExpressiveFilterChip(
                         selected = playlist.uri == selectedPlaylist.uri,
-                        onClick = { onPlaylistSelected(playlist.uri) },
+                        onClick = {
+                            previewPlayer.stop()
+                            onPlaylistSelected(playlist.uri)
+                        },
                         label = {
                             Text(
                                 playlist.name,
@@ -291,6 +336,7 @@ internal fun SpotifyPlaylistPreviewSheet(
                     items = selectedPlaylist.tracks,
                     key = { index, _ -> "${selectedPlaylist.uri}:$index" },
                 ) { index, track ->
+                    val previewKey = "spotify:${selectedPlaylist.uri}:$index"
                     Row(
                         modifier =
                             Modifier
@@ -324,6 +370,34 @@ internal fun SpotifyPlaylistPreviewSheet(
                                 )
                             }
                         }
+                        MetrofyPreviewPlayButton(
+                            key = previewKey,
+                            player = previewPlayer,
+                            onClick = {
+                                previewPlayer.toggleTrackPreview(previewKey) {
+                                    val cached = resolvedPreviewSongs[previewKey]
+                                    if (cached != null) {
+                                        cached.song
+                                    } else {
+                                        val resolved =
+                                            playlistImportManager
+                                                .searchMatchCandidatesDetailed(
+                                                    track = track.toPreviewCsvTrack(),
+                                                    limit = 1,
+                                                    maxAttempts = 1,
+                                                ).candidates
+                                                .firstOrNull()
+                                                ?.song
+                                        resolvedPreviewSongs
+                                            .putIfAbsent(previewKey, PreviewSongCacheEntry(resolved))
+                                            ?.song ?: resolved
+                                    }
+                                }
+                            },
+                            iconTint = MaterialTheme.colorScheme.onSurface,
+                            accentColor = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        )
                     }
                 }
             }
@@ -334,16 +408,59 @@ internal fun SpotifyPlaylistPreviewSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TextButton(onClick = onBack, shapes = ButtonDefaults.shapes()) {
+            TextButton(
+                onClick = {
+                    previewPlayer.stop()
+                    onBack()
+                },
+                shapes = ButtonDefaults.shapes(),
+            ) {
                 Text(stringResource(Res.string.back))
             }
             Spacer(Modifier.weight(1f))
-            Button(onClick = onContinue, shapes = ButtonDefaults.shapes()) {
+            Button(
+                onClick = {
+                    previewPlayer.stop()
+                    onContinue()
+                },
+                shapes = ButtonDefaults.shapes(),
+            ) {
                 Text(stringResource(Res.string.continue_action))
             }
         }
     }
 }
+
+@Composable
+internal fun estimateImportDurationText(totalTracks: Int): String {
+    val secondsPerTrack = if (totalTracks >= 40) 1.35 else 0.9
+    val totalSeconds = (totalTracks * secondsPerTrack).roundToInt().coerceAtLeast(1)
+    return if (totalSeconds < 60) {
+        stringResource(Res.string.import_duration_approx_seconds, totalSeconds)
+    } else {
+        stringResource(
+            Res.string.import_duration_approx_minutes,
+            (totalSeconds / 60.0).roundToInt().coerceAtLeast(1),
+        )
+    }
+}
+
+private data class PreviewSongCacheEntry(
+    val song: SongItem?,
+)
+
+private fun SpotifyImportManager.ImportTrack.toPreviewCsvTrack(): PlaylistImportManager.CsvTrack =
+    PlaylistImportManager.CsvTrack(
+        title = title,
+        artist = artist,
+        videoId = null,
+        album = album,
+        durationSeconds = durationSeconds,
+        albumUri = albumUri,
+        albumArtist = albumArtist,
+        trackNumber = trackNumber,
+        explicit = explicit,
+    )
 
 @Composable
 private fun SpotifyPlaylistArtwork(playlist: PlaylistMeta) {

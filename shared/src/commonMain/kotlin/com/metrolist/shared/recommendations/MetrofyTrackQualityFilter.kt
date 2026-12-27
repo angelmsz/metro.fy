@@ -10,25 +10,25 @@ import com.metrolist.shared.model.isLiveType
 import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.playlistimport.TrackMatchScorer
 
-enum class SpotifyMoodBucket(
+enum class MetrofyMoodBucket(
     val tag: String,
-    val periods: Set<SpotifyDaylistPeriod>,
+    val periods: Set<MetrofyDaylistPeriod>,
 ) {
-    MORNING("morning", setOf(SpotifyDaylistPeriod.MORNING)),
-    AFTERNOON("afternoon", setOf(SpotifyDaylistPeriod.AFTERNOON, SpotifyDaylistPeriod.EVENING)),
-    LATE_NIGHT("late-night", setOf(SpotifyDaylistPeriod.LATE_NIGHT, SpotifyDaylistPeriod.EVENING)),
-    CHILL("chill", setOf(SpotifyDaylistPeriod.LATE_NIGHT, SpotifyDaylistPeriod.EVENING)),
-    SLEEP("sleep", setOf(SpotifyDaylistPeriod.LATE_NIGHT, SpotifyDaylistPeriod.EVENING)),
-    REFLECTIVE("reflective", setOf(SpotifyDaylistPeriod.LATE_NIGHT, SpotifyDaylistPeriod.EVENING)),
-    FOCUS("focus", setOf(SpotifyDaylistPeriod.LATE_NIGHT, SpotifyDaylistPeriod.EVENING)),
-    WINTER("winter", setOf(SpotifyDaylistPeriod.LATE_NIGHT, SpotifyDaylistPeriod.EVENING)),
-    WORKOUT("workout", setOf(SpotifyDaylistPeriod.AFTERNOON, SpotifyDaylistPeriod.EVENING)),
-    DRIVE("drive", setOf(SpotifyDaylistPeriod.AFTERNOON, SpotifyDaylistPeriod.EVENING)),
-    PARTY("party", setOf(SpotifyDaylistPeriod.AFTERNOON, SpotifyDaylistPeriod.EVENING)),
-    SUMMER("summer", setOf(SpotifyDaylistPeriod.AFTERNOON, SpotifyDaylistPeriod.EVENING)),
+    MORNING("morning", setOf(MetrofyDaylistPeriod.MORNING)),
+    AFTERNOON("afternoon", setOf(MetrofyDaylistPeriod.AFTERNOON, MetrofyDaylistPeriod.EVENING)),
+    LATE_NIGHT("late-night", setOf(MetrofyDaylistPeriod.LATE_NIGHT, MetrofyDaylistPeriod.EVENING)),
+    CHILL("chill", setOf(MetrofyDaylistPeriod.LATE_NIGHT, MetrofyDaylistPeriod.EVENING)),
+    SLEEP("sleep", setOf(MetrofyDaylistPeriod.LATE_NIGHT, MetrofyDaylistPeriod.EVENING)),
+    REFLECTIVE("reflective", setOf(MetrofyDaylistPeriod.LATE_NIGHT, MetrofyDaylistPeriod.EVENING)),
+    FOCUS("focus", setOf(MetrofyDaylistPeriod.LATE_NIGHT, MetrofyDaylistPeriod.EVENING)),
+    WINTER("winter", setOf(MetrofyDaylistPeriod.LATE_NIGHT, MetrofyDaylistPeriod.EVENING)),
+    WORKOUT("workout", setOf(MetrofyDaylistPeriod.AFTERNOON, MetrofyDaylistPeriod.EVENING)),
+    DRIVE("drive", setOf(MetrofyDaylistPeriod.AFTERNOON, MetrofyDaylistPeriod.EVENING)),
+    PARTY("party", setOf(MetrofyDaylistPeriod.AFTERNOON, MetrofyDaylistPeriod.EVENING)),
+    SUMMER("summer", setOf(MetrofyDaylistPeriod.AFTERNOON, MetrofyDaylistPeriod.EVENING)),
 }
 
-object SpotifyTrackQualityFilter {
+object MetrofyTrackQualityFilter {
     const val MIN_MUSICAL_DURATION_SECONDS = 45L
     const val MAX_MUSICAL_DURATION_SECONDS = 900L
 
@@ -74,9 +74,9 @@ object SpotifyTrackQualityFilter {
 
     private val NON_WORD_WHITESPACE_REGEX = Regex("""\s+""")
 
-    private val MOOD_BUCKET_CUES: Map<SpotifyMoodBucket, List<String>> =
+    private val MOOD_BUCKET_CUES: Map<MetrofyMoodBucket, List<String>> =
         mapOf(
-            SpotifyMoodBucket.LATE_NIGHT to
+            MetrofyMoodBucket.LATE_NIGHT to
                 listOf(
                     "1 a m",
                     "2 a m",
@@ -102,7 +102,7 @@ object SpotifyTrackQualityFilter {
                     "insomnia",
                     "desvelo",
                 ),
-            SpotifyMoodBucket.MORNING to
+            MetrofyMoodBucket.MORNING to
                 listOf(
                     "morning",
                     "manana",
@@ -115,9 +115,9 @@ object SpotifyTrackQualityFilter {
                     "breakfast",
                     "coffee",
                 ),
-            SpotifyMoodBucket.CHILL to listOf("chill", "chillout", "ambient", "relax", "calm", "calma", "lofi", "lo fi"),
-            SpotifyMoodBucket.SLEEP to listOf("sleep", "dormir", "sleepy", "dream", "sueno", "siesta"),
-            SpotifyMoodBucket.REFLECTIVE to
+            MetrofyMoodBucket.CHILL to listOf("chill", "chillout", "ambient", "relax", "calm", "calma", "lofi", "lo fi"),
+            MetrofyMoodBucket.SLEEP to listOf("sleep", "dormir", "sleepy", "dream", "sueno", "siesta"),
+            MetrofyMoodBucket.REFLECTIVE to
                 listOf(
                     "reflexionar",
                     "reflexion",
@@ -128,7 +128,7 @@ object SpotifyTrackQualityFilter {
                     "llorar",
                     "nostalgia",
                 ),
-            SpotifyMoodBucket.FOCUS to
+            MetrofyMoodBucket.FOCUS to
                 listOf(
                     "study",
                     "reading",
@@ -141,9 +141,9 @@ object SpotifyTrackQualityFilter {
                     "coding",
                     "programming",
                 ),
-            SpotifyMoodBucket.WINTER to listOf("invierno", "winter", "frio", "navidad", "christmas"),
-            SpotifyMoodBucket.AFTERNOON to listOf("tarde", "tardes", "afternoon", "merienda"),
-            SpotifyMoodBucket.WORKOUT to
+            MetrofyMoodBucket.WINTER to listOf("invierno", "winter", "frio", "navidad", "christmas"),
+            MetrofyMoodBucket.AFTERNOON to listOf("tarde", "tardes", "afternoon", "merienda"),
+            MetrofyMoodBucket.WORKOUT to
                 listOf(
                     "gym",
                     "workout",
@@ -157,10 +157,10 @@ object SpotifyTrackQualityFilter {
                     "ejercicio",
                     "training",
                 ),
-            SpotifyMoodBucket.DRIVE to listOf("drive", "coche", "car", "road trip", "viaje", "conducir", "ruta"),
-            SpotifyMoodBucket.PARTY to
+            MetrofyMoodBucket.DRIVE to listOf("drive", "coche", "car", "road trip", "viaje", "conducir", "ruta"),
+            MetrofyMoodBucket.PARTY to
                 listOf("fiesta", "party", "pre", "previa", "pregame", "discoteca", "club", "baile", "dance"),
-            SpotifyMoodBucket.SUMMER to listOf("verano", "summer", "playa", "beach", "sol"),
+            MetrofyMoodBucket.SUMMER to listOf("verano", "summer", "playa", "beach", "sol"),
         )
 
     fun normalizedTrackSignature(song: SongItem): String {
@@ -210,18 +210,18 @@ object SpotifyTrackQualityFilter {
         return false
     }
 
-    fun inferPlaylistMoodBuckets(playlistName: String): Set<SpotifyMoodBucket> {
+    fun inferPlaylistMoodBuckets(playlistName: String): Set<MetrofyMoodBucket> {
         val folded = normalizePlaylistName(playlistName)
         if (folded.isEmpty()) return emptySet()
         val padded = " $folded "
-        val matched = mutableSetOf<SpotifyMoodBucket>()
+        val matched = mutableSetOf<MetrofyMoodBucket>()
         MOOD_BUCKET_CUES.forEach { (bucket, cues) ->
             if (cues.any { cue -> padded.contains(" $cue ") }) matched += bucket
         }
         return matched
     }
 
-    fun inferPlaylistMoodPeriods(playlistName: String): Set<SpotifyDaylistPeriod> =
+    fun inferPlaylistMoodPeriods(playlistName: String): Set<MetrofyDaylistPeriod> =
         inferPlaylistMoodBuckets(playlistName)
             .flatMapTo(mutableSetOf()) { it.periods }
 
@@ -286,26 +286,26 @@ object SpotifyTrackQualityFilter {
     }
 }
 
-fun normalizedTrackSignature(song: SongItem): String = SpotifyTrackQualityFilter.normalizedTrackSignature(song)
+fun normalizedTrackSignature(song: SongItem): String = MetrofyTrackQualityFilter.normalizedTrackSignature(song)
 
 fun normalizedTrackSignature(
     title: String,
     primaryArtist: String,
-): String = SpotifyTrackQualityFilter.normalizedTrackSignature(title, primaryArtist)
+): String = MetrofyTrackQualityFilter.normalizedTrackSignature(title, primaryArtist)
 
 fun isLowQualityRecommendationNoise(
     song: SongItem,
     userPrefersLiveOrRemix: Boolean = false,
 ): Boolean =
-    SpotifyTrackQualityFilter.isLowQualityRecommendationNoise(
+    MetrofyTrackQualityFilter.isLowQualityRecommendationNoise(
         song = song,
         userPrefersLiveOrRemix = userPrefersLiveOrRemix,
     )
 
-fun inferPlaylistMoodBuckets(playlistName: String): Set<SpotifyMoodBucket> =
-    SpotifyTrackQualityFilter.inferPlaylistMoodBuckets(playlistName)
+fun inferPlaylistMoodBuckets(playlistName: String): Set<MetrofyMoodBucket> =
+    MetrofyTrackQualityFilter.inferPlaylistMoodBuckets(playlistName)
 
-fun inferPlaylistMoodPeriods(playlistName: String): Set<SpotifyDaylistPeriod> =
-    SpotifyTrackQualityFilter.inferPlaylistMoodPeriods(playlistName)
+fun inferPlaylistMoodPeriods(playlistName: String): Set<MetrofyDaylistPeriod> =
+    MetrofyTrackQualityFilter.inferPlaylistMoodPeriods(playlistName)
 
-fun extractPlaylistVibeTags(playlistName: String): Set<String> = SpotifyTrackQualityFilter.extractPlaylistVibeTags(playlistName)
+fun extractPlaylistVibeTags(playlistName: String): Set<String> = MetrofyTrackQualityFilter.extractPlaylistVibeTags(playlistName)

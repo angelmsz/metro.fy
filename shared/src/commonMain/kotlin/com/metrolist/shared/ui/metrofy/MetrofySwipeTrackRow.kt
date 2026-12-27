@@ -85,7 +85,7 @@ private val SWIPE_SURFACE = Color(0xFF282828)
 private val SWIPE_ICON_IDLE_TINT = Color(0xFFFFFFFF)
 
 @Stable
-class SpotifySwipeFeedbackState {
+class MetrofySwipeFeedbackState {
     var message by mutableStateOf<String?>(null)
         private set
     var actionLabel by mutableStateOf<String?>(null)
@@ -114,8 +114,8 @@ class SpotifySwipeFeedbackState {
 }
 
 @Composable
-fun rememberSpotifySwipeFeedback(): SpotifySwipeFeedbackState {
-    val state = remember { SpotifySwipeFeedbackState() }
+fun rememberMetrofySwipeFeedback(): MetrofySwipeFeedbackState {
+    val state = remember { MetrofySwipeFeedbackState() }
     LaunchedEffect(state.revision) {
         if (state.message != null) {
             delay(if (state.actionLabel != null) 3_500L else 2_000L)
@@ -126,8 +126,8 @@ fun rememberSpotifySwipeFeedback(): SpotifySwipeFeedbackState {
 }
 
 @Composable
-fun SpotifySwipeFeedbackBanner(
-    state: SpotifySwipeFeedbackState,
+fun MetrofySwipeFeedbackBanner(
+    state: MetrofySwipeFeedbackState,
     modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
@@ -140,8 +140,8 @@ fun SpotifySwipeFeedbackBanner(
         val actionText = state.actionLabel
         val actionCallback = state.onAction
         val hasAction = !actionText.isNullOrBlank() && actionCallback != null
-        val containerColor = if (hasAction) SpotifyColors.Elevated else SpotifyColors.TextPrimary
-        val textColor = if (hasAction) SpotifyColors.TextPrimary else SpotifyColors.Background
+        val containerColor = if (hasAction) MetrofyColors.Elevated else MetrofyColors.TextPrimary
+        val textColor = if (hasAction) MetrofyColors.TextPrimary else MetrofyColors.Background
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = containerColor,
@@ -167,7 +167,7 @@ fun SpotifySwipeFeedbackBanner(
                 if (hasAction) {
                     Text(
                         text = actionText,
-                        color = SpotifyColors.Accent,
+                        color = MetrofyColors.Accent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -184,7 +184,7 @@ fun SpotifySwipeFeedbackBanner(
 }
 
 @Composable
-private fun SpotifySwipeActionStrip(
+private fun MetrofySwipeActionStrip(
     revealWidth: Dp,
     anchoredToEnd: Boolean,
     backgroundColor: Color,
@@ -273,13 +273,13 @@ private fun resistedSwipeOffset(
 }
 
 @Composable
-fun SpotifySwipeTrackRow(
+fun MetrofySwipeTrackRow(
     onAddToQueue: () -> Unit,
     modifier: Modifier = Modifier,
     onToggleLike: (() -> Unit)? = null,
     isLiked: Boolean = false,
     enabled: Boolean = true,
-    contentBackground: Color = SpotifyColors.Background,
+    contentBackground: Color = MetrofyColors.Background,
     content: @Composable () -> Unit,
 ) {
     if (!enabled || LocalIsTv.current) {
@@ -310,16 +310,16 @@ fun SpotifySwipeTrackRow(
         animateColorAsState(
             targetValue =
                 if (crossedThreshold) {
-                    SpotifyColors.Accent
+                    MetrofyColors.Accent
                 } else {
-                    lerp(SWIPE_SURFACE, SpotifyColors.Accent, progress * 0.6f)
+                    lerp(SWIPE_SURFACE, MetrofyColors.Accent, progress * 0.6f)
                 },
             animationSpec = tween(160),
             label = "spotifySwipeBackground",
         )
     val iconTint by
         animateColorAsState(
-            targetValue = if (crossedThreshold) SpotifyColors.OnAccent else SWIPE_ICON_IDLE_TINT,
+            targetValue = if (crossedThreshold) MetrofyColors.OnAccent else SWIPE_ICON_IDLE_TINT,
             animationSpec = tween(160),
             label = "spotifySwipeIconTint",
         )
@@ -398,7 +398,7 @@ fun SpotifySwipeTrackRow(
                 },
     ) {
         if (currentOffset > 0.5f) {
-            SpotifySwipeActionStrip(
+            MetrofySwipeActionStrip(
                 revealWidth = revealWidth,
                 anchoredToEnd = false,
                 backgroundColor = backgroundColor,
@@ -410,7 +410,7 @@ fun SpotifySwipeTrackRow(
                 modifier = Modifier.matchParentSize(),
             )
         } else if (currentOffset < -0.5f && allowLeftSwipe) {
-            SpotifySwipeActionStrip(
+            MetrofySwipeActionStrip(
                 revealWidth = revealWidth,
                 anchoredToEnd = true,
                 backgroundColor = backgroundColor,
@@ -436,13 +436,13 @@ fun SpotifySwipeTrackRow(
 }
 
 @Composable
-fun SpotifySongSwipeRow(
+fun MetrofySongSwipeRow(
     song: SongItem,
     modifier: Modifier = Modifier,
-    feedbackState: SpotifySwipeFeedbackState? = null,
+    feedbackState: MetrofySwipeFeedbackState? = null,
     onChangeClick: ((SongItem) -> Unit)? = null,
     enabled: Boolean = true,
-    contentBackground: Color = SpotifyColors.Background,
+    contentBackground: Color = MetrofyColors.Background,
     content: @Composable () -> Unit,
 ) {
     val playbackController = LocalPlaybackController.current
@@ -452,7 +452,7 @@ fun SpotifySongSwipeRow(
     val removedFromLikedLabel = stringResource(Res.string.spotify_removed_from_liked_songs)
     val changeLabel = stringResource(Res.string.edit)
 
-    SpotifySwipeTrackRow(
+    MetrofySwipeTrackRow(
         onAddToQueue = {
             playbackController.addToQueue(listOf(song))
             feedbackState?.show(addedToQueueLabel)

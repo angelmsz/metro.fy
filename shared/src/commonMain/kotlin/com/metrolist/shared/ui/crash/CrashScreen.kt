@@ -205,16 +205,30 @@ fun CrashScreen(
                         )
                     },
                     bottomBar = {
-                        CrashBottomBar {
-                            if (reportAction != null && reportLabel != null) {
-                                CrashButton(continueLabel, onContinue, Modifier.weight(1f), tonal = true)
-                                CrashButton(
-                                    reportLabel,
-                                    reportAction,
-                                    Modifier.weight(1f).focusRequester(continueFocus),
-                                    icon = MetrolistIcons.Outlined.Warning,
-                                )
-                            } else {
+                        if (reportAction != null && reportLabel != null) {
+                            Surface(color = MaterialTheme.colorScheme.surface) {
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .windowInsetsPadding(
+                                                WindowInsets.safeDrawing.only(
+                                                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                                                ),
+                                            ).padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    CrashButton(
+                                        reportLabel,
+                                        reportAction,
+                                        Modifier.fillMaxWidth().focusRequester(continueFocus),
+                                        icon = MetrolistIcons.Outlined.Warning,
+                                    )
+                                    CrashButton(continueLabel, onContinue, Modifier.fillMaxWidth(), tonal = true)
+                                }
+                            }
+                        } else {
+                            CrashBottomBar {
                                 if (onShareLog != null) {
                                     CrashButton(
                                         shareLabel,
@@ -374,6 +388,7 @@ internal fun CrashBottomBar(content: @Composable RowScope.() -> Unit) {
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
     }

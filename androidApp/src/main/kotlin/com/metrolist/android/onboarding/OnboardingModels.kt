@@ -6,6 +6,7 @@ internal enum class OnboardingDestination {
     HOME,
     LOGIN,
     BACKUP_RESTORE,
+    IMPORT_SPOTIFY,
 }
 
 internal data class OnboardingAccount(

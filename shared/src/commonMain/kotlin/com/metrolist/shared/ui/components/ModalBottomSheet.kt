@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +57,9 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.bottom_sheet_pane_title
 import com.metrolist.shared.generated.resources.dismiss
 import com.metrolist.shared.generated.resources.expand
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.metrofy.MetrofyColors
+import com.metrolist.shared.ui.metrofy.MetrofySheetDragHandle
 import com.metrolist.shared.ui.navigation.LocalNavigationContainerState
 import com.metrolist.shared.ui.navigation.blockInput
 import com.metrolist.shared.ui.theme.ComponentShapes
@@ -73,12 +77,28 @@ fun ModalBottomSheet(
     isVisible: Boolean = true,
     sheetState: ModalSheetState = rememberModalSheetState(),
     sheetMaxWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
-    shape: Shape = ComponentShapes.BottomSheetShape,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape: Shape =
+        if (Settings.shared.spotifyUiEnabled) {
+            RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+        } else {
+            ComponentShapes.BottomSheetShape
+        },
+    containerColor: Color =
+        if (Settings.shared.spotifyUiEnabled) {
+            MetrofyColors.SheetBackground
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
     contentColor: Color = contentColorFor(containerColor),
     tonalElevation: Dp = 0.dp,
     scrimColor: Color = BottomSheetDefaults.ScrimColor,
-    dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    dragHandle: @Composable (() -> Unit)? = {
+        if (Settings.shared.spotifyUiEnabled) {
+            MetrofySheetDragHandle()
+        } else {
+            BottomSheetDefaults.DragHandle()
+        }
+    },
     contentWindowInsets: @Composable () -> WindowInsets = { WindowInsets.safeDrawing },
     properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
     gesturesEnabled: Boolean = true,

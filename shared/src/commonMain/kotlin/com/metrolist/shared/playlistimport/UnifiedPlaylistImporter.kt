@@ -8,12 +8,17 @@ import com.metrolist.shared.generated.resources.import_source_text_file
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playlistimport.PlaylistImportManager.CancelledImportException
 import com.metrolist.shared.playlistimport.PlaylistImportManager.IncompleteImportException
-import com.metrolist.shared.recommendations.SpotifyRecommendationEngine
+import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
+import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.getString
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 
 enum class ImportErrorKey {
     EmptyInput,
@@ -83,12 +88,17 @@ sealed interface ImportProgressState {
         val total: Int,
         val currentTrackTitle: String,
         val currentTrackArtist: String,
+        val playlistId: String? = null,
+        val savedCount: Int = 0,
+        val estimatedRemainingSeconds: Int? = null,
     ) : ImportProgressState
 
     data class CoolingDown(
         val resumeAtEpochMs: Long,
         val resolved: Int,
         val total: Int,
+        val playlistId: String? = null,
+        val savedCount: Int = 0,
     ) : ImportProgressState
 
     data class Paused(
@@ -107,6 +117,7 @@ sealed interface ImportProgressState {
     data class SavingToLibrary(
         val saved: Int,
         val total: Int,
+        val playlistId: String? = null,
     ) : ImportProgressState
 
     data class Cancelled(
@@ -157,6 +168,10 @@ enum class ImportSourceType(
 }
 
 object UnifiedPlaylistImporter {
+    const val DEFAULT_MAX_AUTO_RESUME_ATTEMPTS = 8
+    const val MAX_TOTAL_AUTO_RESUMES = 100
+    const val AUTO_RESUME_NETWORK_WAIT_TIMEOUT_MS = 90_000L
+
     private val bareYouTubePlaylistId =
         Regex("""(?:(?:VL)?(?:PL|UU|LL|FL|WL|HL|RD|TL)|OLAK5uy_)[A-Za-z0-9_-]{8,}""", RegexOption.IGNORE_CASE)
 
@@ -303,6 +318,10 @@ object UnifiedPlaylistImporter {
         priorTotalSourceTracks: Int? = null,
         priorImportedTracks: Int = 0,
         priorResolvedTracks: Int = 0,
+        nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+        delayMs: suspend (Long) -> Unit = { delay(it.milliseconds) },
+        maxAutoResumeAttempts: Int = DEFAULT_MAX_AUTO_RESUME_ATTEMPTS,
+        waitForNetwork: (suspend () -> Unit)? = null,
         onStateUpdate: (ImportProgressState) -> Unit,
     ): Result<ImportProgressState.Completed> {
         return try {
@@ -325,7 +344,7 @@ object UnifiedPlaylistImporter {
                 }
             if (tracks.isEmpty()) {
                 val importedBookmarks = manager.importLibraryBookmarks(savedAlbums, followedArtists)
-                if (importedBookmarks > 0) SpotifyRecommendationEngine.default.invalidate()
+                if (importedBookmarks > 0) MetrofyRecommendationEngine.default.invalidate()
                 val completed =
                     ImportProgressState.Completed(
                         playlistTitle = title,
@@ -339,12 +358,21 @@ object UnifiedPlaylistImporter {
             }
             val importedBookmarks = if (hasBookmarks) manager.importLibraryBookmarks(savedAlbums, followedArtists) else 0
 
+            val initialPlaylistId =
+                when (destination) {
+                    is PlaylistImportManager.Destination.EXISTING -> destination.playlist.id
+                    PlaylistImportManager.Destination.Favorites -> PlaylistEntity.LIKED_PLAYLIST_ID
+                    else -> null
+                }
             onStateUpdate(
                 ImportProgressState.ResolvingTracks(
-                    resolved = 0,
-                    total = tracks.size,
+                    resolved = priorResolvedTracks,
+                    total = priorTotalSourceTracks ?: tracks.size,
                     currentTrackTitle = tracks.firstOrNull()?.title.orEmpty(),
                     currentTrackArtist = tracks.firstOrNull()?.artist.orEmpty(),
+                    playlistId = initialPlaylistId,
+                    savedCount = priorImportedTracks,
+                    estimatedRemainingSeconds = null,
                 ),
             )
 
@@ -358,59 +386,245 @@ object UnifiedPlaylistImporter {
             var pendingResumeAtEpochMs: Long = 0L
             var pendingSnapshot: PendingImportSnapshot? = null
             if (!destination.isRemote) {
-                val result =
-                    manager
-                        .importTracksProgressively(
-                            name = title,
-                            tracks = tracks,
-                            destination = destination,
-                            provider = provider,
-                            coverUrl = coverUrl,
-                            description = description,
-                            importSourceId = sourceImportId,
-                            onResolving = { resolved, total, currentTrack ->
-                                onStateUpdate(
-                                    ImportProgressState.ResolvingTracks(
-                                        resolved = resolved,
-                                        total = total,
-                                        currentTrackTitle = currentTrack?.title.orEmpty(),
-                                        currentTrackArtist = currentTrack?.artist.orEmpty(),
+                val effectiveTotal = priorTotalSourceTracks ?: tracks.size
+                var totalResolved = priorResolvedTracks
+                var totalImported = priorImportedTracks
+                val allUnresolved = mutableListOf<PlaylistImportManager.CsvTrack>()
+                val allReviewTracks = mutableListOf<PlaylistImportManager.TrackReviewEntry>()
+                var activePlaylistId: String? = initialPlaylistId
+                var savedCount = totalImported
+                var remainingTracks = tracks
+                var currentDestination: PlaylistImportManager.Destination = destination
+                val snapshotId = existingPendingImportId ?: PendingImportStore.nextSnapshotId()
+                var totalAutoResumes = 0
+                var consecutiveZeroProgressResumes = 0
+                val committedSongCounts = mutableMapOf<String, Int>()
+                val etaSamples = ArrayDeque<Pair<Long, Int>>()
+                var etaSmoothedRate: Double? = null
+                val minEtaTracks = minOf(15, maxOf(5, effectiveTotal / 4))
+                val runStartMs = nowMs()
+                var hadPauseInRun = false
+                val processedAtRunStart = (effectiveTotal - tracks.size).coerceAtLeast(0)
+                while (true) {
+                    val resolvedBeforeAttempt = totalResolved
+                    val processedBeforeAttempt = (effectiveTotal - remainingTracks.size).coerceAtLeast(0)
+                    val importedBeforeAttempt = totalImported
+                    etaSamples.clear()
+                    etaSmoothedRate = null
+                    val result =
+                        manager
+                            .importTracksProgressively(
+                                name = title,
+                                tracks = remainingTracks,
+                                destination = currentDestination,
+                                provider = provider,
+                                coverUrl = coverUrl,
+                                description = description,
+                                importSourceId = sourceImportId,
+                                appendToExisting =
+                                    (
+                                        existingPendingImportId != null &&
+                                            priorImportedTracks > 0 &&
+                                            committedSongCounts.isEmpty()
                                     ),
-                                )
-                            },
-                            onSaving = { imported, total, _ ->
-                                onStateUpdate(ImportProgressState.SavingToLibrary(imported, total))
-                            },
-                            onCoolingDown = { resumeAtMs, resolved, total ->
-                                onStateUpdate(ImportProgressState.CoolingDown(resumeAtMs, resolved, total))
-                            },
-                        ).getOrThrow()
-                resolvedCount = result.resolvedSongCount
-                importedCount = result.result.importedSongCount
-                unresolvedTracksList = result.unresolvedTracks
-                reviewTracksList = result.reviewTracks
-                completedPlaylistId = result.result.playlist.id
-                pendingTracksList = result.pendingTracks
-                if (pendingTracksList.isNotEmpty()) {
-                    val nowEpochMs = Clock.System.now().toEpochMilliseconds()
+                                priorSongOccurrences = committedSongCounts.toMap(),
+                                onResolving = { resolved, _, currentTrack ->
+                                    val currentProcessed = (processedBeforeAttempt + resolved).coerceAtMost(effectiveTotal)
+                                    val now = nowMs()
+                                    etaSamples.addLast(now to currentProcessed)
+                                    while (etaSamples.size > 40) {
+                                        etaSamples.removeFirst()
+                                    }
+                                    while (etaSamples.size > 1 && now - etaSamples.first().first > 45_000L) {
+                                        etaSamples.removeFirst()
+                                    }
+                                    val estimatedRemainingSeconds =
+                                        run {
+                                            val firstSample = etaSamples.first()
+                                            val deltaTracks = currentProcessed - firstSample.second
+                                            val deltaMs = now - firstSample.first
+                                            if (deltaTracks < minEtaTracks || deltaMs < 10_000L) {
+                                                null
+                                            } else if (manager.isUnderThrottlePressure()) {
+                                                null
+                                            } else {
+                                                val windowRate = deltaTracks / (deltaMs / 1000.0)
+                                                if (windowRate < 0.25) {
+                                                    null
+                                                } else {
+                                                    val breatherFactor =
+                                                        if (effectiveTotal >= ImportRateLimitController.LARGE_IMPORT_TRACK_THRESHOLD) {
+                                                            1.0 +
+                                                                (ImportRateLimitController.BREATHER_DURATION_MS / 1000.0) /
+                                                                ImportRateLimitController.BREATHER_EVERY_REQUESTS
+                                                        } else {
+                                                            1.0
+                                                        }
+                                                    val pacedWindowRate = windowRate / breatherFactor
+                                                    val processedThisRun =
+                                                        (currentProcessed - processedAtRunStart).coerceAtLeast(0)
+                                                    val effectiveRate =
+                                                        if (
+                                                            hadPauseInRun &&
+                                                            processedThisRun >= minEtaTracks &&
+                                                            (now - runStartMs) >= 15_000L
+                                                        ) {
+                                                            val elapsedSeconds = (now - runStartMs) / 1000.0
+                                                            if (elapsedSeconds > 0.0) {
+                                                                val wallRateIncludingPauses = processedThisRun / elapsedSeconds
+                                                                minOf(pacedWindowRate, wallRateIncludingPauses)
+                                                            } else {
+                                                                pacedWindowRate
+                                                            }
+                                                        } else {
+                                                            pacedWindowRate
+                                                        }
+                                                    val smoothed =
+                                                        etaSmoothedRate?.let { 0.3 * effectiveRate + 0.7 * it } ?: effectiveRate
+                                                    etaSmoothedRate = smoothed
+                                                    val remaining = (effectiveTotal - currentProcessed).coerceAtLeast(0)
+                                                    (remaining / smoothed).toInt().coerceAtLeast(1)
+                                                }
+                                            }
+                                        }
+                                    onStateUpdate(
+                                        ImportProgressState.ResolvingTracks(
+                                            resolved = currentProcessed,
+                                            total = effectiveTotal,
+                                            currentTrackTitle = currentTrack?.title.orEmpty(),
+                                            currentTrackArtist = currentTrack?.artist.orEmpty(),
+                                            playlistId = activePlaylistId,
+                                            savedCount = savedCount,
+                                            estimatedRemainingSeconds = estimatedRemainingSeconds,
+                                        ),
+                                    )
+                                },
+                                onSaving = { imported, _, _ ->
+                                    val totalSaved = importedBeforeAttempt + imported
+                                    savedCount = totalSaved
+                                    onStateUpdate(
+                                        ImportProgressState.SavingToLibrary(
+                                            saved = totalSaved,
+                                            total = effectiveTotal,
+                                            playlistId = activePlaylistId,
+                                        ),
+                                    )
+                                },
+                                onCoolingDown = { resumeAtMs, resolved, _ ->
+                                    hadPauseInRun = true
+                                    etaSamples.clear()
+                                    etaSmoothedRate = null
+                                    onStateUpdate(
+                                        ImportProgressState.CoolingDown(
+                                            resumeAtEpochMs = resumeAtMs,
+                                            resolved = (processedBeforeAttempt + resolved).coerceAtMost(effectiveTotal),
+                                            total = effectiveTotal,
+                                            playlistId = activePlaylistId,
+                                            savedCount = savedCount,
+                                        ),
+                                    )
+                                },
+                                onPlaylistReady = { playlistId, importedSoFar ->
+                                    activePlaylistId = playlistId
+                                    savedCount = importedBeforeAttempt + importedSoFar
+                                },
+                            ).getOrThrow()
+                    result.committedSongCounts.forEach { (songId, count) ->
+                        committedSongCounts[songId] = (committedSongCounts[songId] ?: 0) + count
+                    }
+                    totalResolved = resolvedBeforeAttempt + result.resolvedSongCount
+                    totalImported = importedBeforeAttempt + result.result.importedSongCount
+                    savedCount = totalImported
+                    allUnresolved += result.unresolvedTracks
+                    allReviewTracks += result.reviewTracks
+                    val persistedPlaylistId =
+                        when {
+                            destination == PlaylistImportManager.Destination.Favorites -> {
+                                PlaylistEntity.LIKED_PLAYLIST_ID
+                            }
+
+                            currentDestination is PlaylistImportManager.Destination.EXISTING -> {
+                                currentDestination.playlist.id
+                            }
+
+                            result.resolvedSongCount > 0 -> {
+                                result.result.playlist.id
+                            }
+
+                            else -> {
+                                null
+                            }
+                        }
+                    if (persistedPlaylistId != null) {
+                        completedPlaylistId = persistedPlaylistId
+                        if (activePlaylistId == null) activePlaylistId = persistedPlaylistId
+                    }
+                    val pendingTracks = result.pendingTracks
+                    if (pendingTracks.isEmpty()) {
+                        PendingImportStore.remove(snapshotId)
+                        if (existingPendingImportId != null && existingPendingImportId != snapshotId) {
+                            PendingImportStore.remove(existingPendingImportId)
+                        }
+                        pendingTracksList = emptyList()
+                        pendingReason = null
+                        pendingResumeAtEpochMs = 0L
+                        pendingSnapshot = null
+                        break
+                    }
+                    if (totalAutoResumes > 0) {
+                        if (result.resolvedSongCount >= 1) {
+                            consecutiveZeroProgressResumes = 0
+                        } else {
+                            consecutiveZeroProgressResumes++
+                        }
+                    }
+                    val nowEpochMs = nowMs()
                     val pauseReason = result.pauseReason ?: PendingImportPauseReason.RATE_LIMITED
                     val pausedPlaylistId =
                         if (destination == PlaylistImportManager.Destination.Favorites) {
                             PlaylistEntity.LIKED_PLAYLIST_ID
                         } else {
-                            result.result.playlist.id.takeIf {
-                                result.resolvedSongCount > 0 || destination is PlaylistImportManager.Destination.EXISTING
-                            }
+                            persistedPlaylistId ?: activePlaylistId
                         }
+                    completedPlaylistId = pausedPlaylistId
                     val destinationKind =
                         when (destination) {
                             PlaylistImportManager.Destination.Favorites -> PendingImportDestinationKind.FAVORITES
                             is PlaylistImportManager.Destination.EXISTING -> PendingImportDestinationKind.EXISTING
                             else -> PendingImportDestinationKind.LOCAL
                         }
+                    val canAutoResume =
+                        totalAutoResumes < MAX_TOTAL_AUTO_RESUMES &&
+                            consecutiveZeroProgressResumes < maxAutoResumeAttempts
+                    val escalatingWaitMs =
+                        when (pauseReason) {
+                            PendingImportPauseReason.RATE_LIMITED -> {
+                                ImportRateLimitController.cooldownDurationForBlockStrike(
+                                    consecutiveZeroProgressResumes + 1,
+                                )
+                            }
+
+                            PendingImportPauseReason.YOUTUBE_UNAVAILABLE, PendingImportPauseReason.NETWORK -> {
+                                (30_000L shl consecutiveZeroProgressResumes.coerceAtMost(3)).coerceAtMost(300_000L)
+                            }
+                        }
+                    val controllerWaitMs = (result.resumeAfterEpochMs - nowEpochMs).coerceAtLeast(0L)
+                    val waitMs =
+                        maxOf(escalatingWaitMs, controllerWaitMs)
+                            .coerceAtMost(ImportRateLimitController.MAX_BLOCK_COOLDOWN_MS)
+                    val resumeAtEpochMs =
+                        if (canAutoResume) {
+                            nowEpochMs + waitMs
+                        } else if (pauseReason == PendingImportPauseReason.RATE_LIMITED) {
+                            result.resumeAfterEpochMs.coerceAtLeast(
+                                nowEpochMs + ImportRateLimitController.BLOCK_BASE_COOLDOWN_MS,
+                            )
+                        } else {
+                            result.resumeAfterEpochMs.coerceAtLeast(nowEpochMs + 60_000L)
+                        }
                     val snapshot =
                         PendingImportSnapshot(
-                            id = existingPendingImportId ?: PendingImportStore.nextSnapshotId(),
+                            id = snapshotId,
                             playlistId = pausedPlaylistId,
                             playlistTitle = title,
                             source = source ?: provider?.displayName.orEmpty(),
@@ -419,18 +633,72 @@ object UnifiedPlaylistImporter {
                             coverUrl = coverUrl,
                             description = description,
                             sourceImportId = sourceImportId,
-                            totalSourceTracks = priorTotalSourceTracks ?: tracks.size,
-                            importedSoFar = priorImportedTracks + result.result.importedSongCount,
-                            resolvedSoFar = priorResolvedTracks + result.resolvedSongCount,
-                            remainingTracks = pendingTracksList.map { it.toPendingTrack() },
+                            totalSourceTracks = effectiveTotal,
+                            importedSoFar = totalImported,
+                            resolvedSoFar = totalResolved,
+                            remainingTracks = pendingTracks.map { it.toPendingTrack() },
                             pausedAtEpochMs = nowEpochMs,
-                            resumeAfterEpochMs = result.resumeAfterEpochMs.coerceAtLeast(nowEpochMs + 60_000L),
+                            resumeAfterEpochMs = resumeAtEpochMs,
                             pauseReason = pauseReason,
                         )
+                    pendingSnapshot = snapshot
                     pendingReason = snapshot.pauseReason
                     pendingResumeAtEpochMs = snapshot.resumeAfterEpochMs
-                    pendingSnapshot = snapshot
+                    pendingTracksList = pendingTracks
+                    PendingImportStore.save(snapshot)
+                    if (canAutoResume) {
+                        onStateUpdate(
+                            ImportProgressState.CoolingDown(
+                                resumeAtEpochMs = resumeAtEpochMs,
+                                resolved = totalResolved,
+                                total = effectiveTotal,
+                                playlistId = activePlaylistId,
+                                savedCount = totalImported,
+                            ),
+                        )
+                        if (!manager.isNetworkConnected()) {
+                            val networkReady =
+                                withTimeoutOrNull(AUTO_RESUME_NETWORK_WAIT_TIMEOUT_MS) {
+                                    if (waitForNetwork != null) {
+                                        waitForNetwork.invoke()
+                                    } else {
+                                        PlaybackNetworkStateStore.state.first { it.connected }
+                                    }
+                                    true
+                                }
+                            if (networkReady == null) break
+                        }
+                        delayMs(waitMs)
+                        hadPauseInRun = true
+                        totalAutoResumes++
+                        remainingTracks = pendingTracks
+                        currentDestination =
+                            when {
+                                destination == PlaylistImportManager.Destination.Favorites -> {
+                                    PlaylistImportManager.Destination.Favorites
+                                }
+
+                                currentDestination is PlaylistImportManager.Destination.EXISTING -> {
+                                    currentDestination
+                                }
+
+                                // A new local playlist is persisted only on the first commit.
+                                result.resolvedSongCount > 0 -> {
+                                    PlaylistImportManager.Destination.EXISTING(result.result.playlist)
+                                }
+
+                                else -> {
+                                    destination
+                                }
+                            }
+                        continue
+                    }
+                    break
                 }
+                resolvedCount = totalResolved - priorResolvedTracks
+                importedCount = totalImported - priorImportedTracks
+                unresolvedTracksList = allUnresolved
+                reviewTracksList = allReviewTracks
             } else {
                 val batch =
                     manager.resolveImportTracksDetailed(
@@ -525,7 +793,7 @@ object UnifiedPlaylistImporter {
             }
 
             if (importedCount > 0 || importedBookmarks > 0) {
-                SpotifyRecommendationEngine.default.invalidate()
+                MetrofyRecommendationEngine.default.invalidate()
             }
 
             val snapshot = pendingSnapshot

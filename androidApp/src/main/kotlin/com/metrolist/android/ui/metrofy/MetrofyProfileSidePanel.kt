@@ -51,11 +51,11 @@ import com.metrolist.shared.generated.resources.spotify_view_profile
 import com.metrolist.shared.generated.resources.statistics
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.metrofy.SpotifyColors
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun SpotifyProfileSidePanel(
+internal fun MetrofyProfileSidePanel(
     isLoggedIn: Boolean,
     accountName: String,
     accountThumbnail: String,
@@ -90,8 +90,8 @@ internal fun SpotifyProfileSidePanel(
                         onClick = {},
                     ),
             shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
-            color = SpotifyColors.SheetBackground,
-            contentColor = SpotifyColors.TextPrimary,
+            color = MetrofyColors.SheetBackground,
+            contentColor = MetrofyColors.TextPrimary,
         ) {
             Column(
                 modifier =
@@ -108,14 +108,14 @@ internal fun SpotifyProfileSidePanel(
                             .fillMaxWidth()
                             .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 12.dp),
                     shape = RoundedCornerShape(16.dp),
-                    color = SpotifyColors.Elevated,
-                    contentColor = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.Elevated,
+                    contentColor = MetrofyColors.TextPrimary,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SpotifyProfileAvatar(
+                        MetrofyProfileAvatar(
                             url = accountThumbnail.takeIf { isLoggedIn && it.isNotBlank() },
                             size = 48.dp,
                             contentDescription = displayName,
@@ -124,7 +124,7 @@ internal fun SpotifyProfileSidePanel(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = displayName,
-                                color = SpotifyColors.TextPrimary,
+                                color = MetrofyColors.TextPrimary,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -133,7 +133,7 @@ internal fun SpotifyProfileSidePanel(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = subtitle,
-                                color = SpotifyColors.TextSecondary,
+                                color = MetrofyColors.TextSecondary,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -143,25 +143,25 @@ internal fun SpotifyProfileSidePanel(
                 }
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
-                    color = SpotifyColors.Elevated,
+                    color = MetrofyColors.Elevated,
                 )
                 Spacer(Modifier.height(6.dp))
-                SpotifyPanelMenuItem(
+                MetrofyPanelMenuItem(
                     icon = MetrofyIcons.StatsChart,
                     title = stringResource(Res.string.statistics),
                     onClick = onOpenStatistics,
                 )
-                SpotifyPanelMenuItem(
+                MetrofyPanelMenuItem(
                     icon = MetrofyIcons.HistoryClock,
                     title = stringResource(Res.string.recently_played),
                     onClick = onOpenRecents,
                 )
-                SpotifyPanelMenuItem(
+                MetrofyPanelMenuItem(
                     icon = MetrofyIcons.SettingsGear,
                     title = stringResource(Res.string.settings),
                     onClick = onOpenSettings,
                 )
-                SpotifyPanelMenuItem(
+                MetrofyPanelMenuItem(
                     icon = MetrolistIcons.Outlined.Warning,
                     title = stringResource(Res.string.report_problem),
                     onClick = onReportProblem,
@@ -173,7 +173,7 @@ internal fun SpotifyProfileSidePanel(
 }
 
 @Composable
-private fun SpotifyPanelMenuItem(
+private fun MetrofyPanelMenuItem(
     icon: ImageVector,
     title: String,
     onClick: () -> Unit,
@@ -190,13 +190,13 @@ private fun SpotifyPanelMenuItem(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = SpotifyColors.TextPrimary,
+            tint = MetrofyColors.TextPrimary,
             modifier = Modifier.size(24.dp),
         )
         Spacer(Modifier.width(16.dp))
         Text(
             text = title,
-            color = SpotifyColors.TextPrimary,
+            color = MetrofyColors.TextPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

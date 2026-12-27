@@ -504,6 +504,15 @@ class PlaylistViewModel(
         }
     }
 
+    suspend fun allSongs(): List<SongItem> {
+        _isLoadingMore.value = true
+        return try {
+            mutationMutex.withLock { completePage() }
+        } finally {
+            _isLoadingMore.value = false
+        }
+    }
+
     fun isPresentationReady(
         displayed: PlaylistPresentation,
         options: PlaylistPresentationOptions,

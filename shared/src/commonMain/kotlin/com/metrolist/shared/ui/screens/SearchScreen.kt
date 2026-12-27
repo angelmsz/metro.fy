@@ -90,7 +90,7 @@ import com.metrolist.shared.ui.components.DropdownMenu
 import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.loadMediaItemSongs
-import com.metrolist.shared.ui.metrofy.SpotifySearchBar
+import com.metrolist.shared.ui.metrofy.MetrofySearchBar
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.ContentMaxWidth
 import com.metrolist.shared.ui.navigation.widthBreakpoint
@@ -282,7 +282,7 @@ fun SearchBar(
     onRecognitionClick: (() -> Unit)? = null,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifySearchBar(
+        MetrofySearchBar(
             query = query,
             onQueryChange = onQueryChange,
             onSearch = onSearch,

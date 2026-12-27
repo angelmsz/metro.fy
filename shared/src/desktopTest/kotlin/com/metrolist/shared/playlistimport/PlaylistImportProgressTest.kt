@@ -4,6 +4,7 @@ import com.metrolist.innertubex.InnerTube
 import com.metrolist.shared.api.YouTubeRepository
 import com.metrolist.shared.db.entities.ArtistEntity
 import com.metrolist.shared.db.entities.PlaylistEntity
+import com.metrolist.shared.db.entities.PlaylistSongMap
 import com.metrolist.shared.db.entities.SongArtistMap
 import com.metrolist.shared.db.entities.SongEntity
 import com.metrolist.shared.db.getDatabaseBuilder
@@ -12,6 +13,7 @@ import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.youtube.playback.PlaybackEventLog
 import com.russhwolf.settings.MapSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -1398,7 +1400,7 @@ class PlaylistImportProgressTest {
                     priority = ImportPriority.MANUAL,
                 ) { "recovered" }
             assertEquals("recovered", recovered)
-            assertEquals(listOf(15_000L, 30_000L), delays)
+            assertEquals(listOf(300_000L, 600_000L), delays)
             assertEquals(0, rotations.get())
             assertEquals(ImportRateLimitController.MIN_CONCURRENCY, controller.currentConcurrency)
             assertTrue(controller.currentRatePerSecond <= 1.0)
@@ -1547,7 +1549,7 @@ class PlaylistImportProgressTest {
                     assertTrue(result.pausedForRateLimit)
                     assertEquals(PendingImportPauseReason.RATE_LIMITED, result.pauseReason)
                     assertEquals(
-                        6,
+                        1,
                         searchRequests.get() - requestsBefore,
                     )
                     assertTrue(
@@ -1707,6 +1709,8 @@ class PlaylistImportProgressTest {
                             provider = provider,
                             source = "Spotify",
                             onStateUpdate = { states += it },
+                            nowMs = { 10_000_000L },
+                            delayMs = {},
                         ).getOrThrow()
                 val pausedState = states.filterIsInstance<ImportProgressState.Paused>().single()
                 assertEquals(PendingImportPauseReason.RATE_LIMITED, pausedState.reason)
@@ -1830,6 +1834,178 @@ class PlaylistImportProgressTest {
         }
 
     @Test
+    fun findMostAdvancedMatchPrefersHighestProgressRegardlessOfSaveOrder() {
+        Settings.replaceSharedForTest(Settings(MapSettings()))
+        try {
+            val older =
+                pendingSnapshot(
+                    id = "older",
+                    importedSoFar = 262,
+                    resolvedSoFar = 250,
+                    pausedAtEpochMs = 1_000L,
+                )
+            val newer =
+                pendingSnapshot(
+                    id = "newer",
+                    importedSoFar = 429,
+                    resolvedSoFar = 400,
+                    pausedAtEpochMs = 2_000L,
+                )
+
+            for (ordered in listOf(listOf(older, newer), listOf(newer, older))) {
+                PendingImportStore.clearAll()
+                ordered.forEach(PendingImportStore::save)
+                assertEquals(newer.id, PendingImportStore.findMostAdvancedMatch(null, "Shared playlist")?.id)
+            }
+        } finally {
+            PendingImportStore.clearAll()
+            Settings.replaceSharedForTest(null)
+        }
+    }
+
+    @Test
+    fun findMostAdvancedMatchBreaksTiesByResolvedCountThenPauseTime() {
+        Settings.replaceSharedForTest(Settings(MapSettings()))
+        try {
+            val fewerResolved =
+                pendingSnapshot(
+                    id = "fewer-resolved",
+                    importedSoFar = 429,
+                    resolvedSoFar = 400,
+                    pausedAtEpochMs = 3_000L,
+                )
+            val moreResolved =
+                pendingSnapshot(
+                    id = "more-resolved",
+                    importedSoFar = 429,
+                    resolvedSoFar = 420,
+                    pausedAtEpochMs = 1_000L,
+                )
+            PendingImportStore.save(fewerResolved)
+            PendingImportStore.save(moreResolved)
+            assertEquals(moreResolved.id, PendingImportStore.findMostAdvancedMatch(null, "Shared playlist")?.id)
+
+            val earlierPause =
+                pendingSnapshot(
+                    id = "earlier-pause",
+                    importedSoFar = 429,
+                    resolvedSoFar = 420,
+                    pausedAtEpochMs = 2_000L,
+                )
+            val laterPause =
+                pendingSnapshot(
+                    id = "later-pause",
+                    importedSoFar = 429,
+                    resolvedSoFar = 420,
+                    pausedAtEpochMs = 4_000L,
+                )
+            PendingImportStore.clearAll()
+            PendingImportStore.save(laterPause)
+            PendingImportStore.save(earlierPause)
+            assertEquals(laterPause.id, PendingImportStore.findMostAdvancedMatch(null, "Shared playlist")?.id)
+        } finally {
+            PendingImportStore.clearAll()
+            Settings.replaceSharedForTest(null)
+        }
+    }
+
+    @Test
+    fun findMostAdvancedMatchNeverMixesDistinctSourceImportIdsWithSameTitle() {
+        Settings.replaceSharedForTest(Settings(MapSettings()))
+        try {
+            val other =
+                pendingSnapshot(
+                    id = "other",
+                    importedSoFar = 400,
+                    resolvedSoFar = 380,
+                    pausedAtEpochMs = 3_000L,
+                    sourceImportId = "spotify:playlist:other",
+                )
+            val requested =
+                pendingSnapshot(
+                    id = "requested",
+                    importedSoFar = 100,
+                    resolvedSoFar = 90,
+                    pausedAtEpochMs = 2_000L,
+                    sourceImportId = "spotify:playlist:requested",
+                )
+            PendingImportStore.save(other)
+            PendingImportStore.save(requested)
+
+            assertEquals(
+                requested.id,
+                PendingImportStore.findMostAdvancedMatch("spotify:playlist:requested", "Shared playlist")?.id,
+            )
+            assertEquals(
+                other.id,
+                PendingImportStore.findMostAdvancedMatch("spotify:playlist:other", "Shared playlist")?.id,
+            )
+            assertNull(PendingImportStore.findMostAdvancedMatch("spotify:playlist:missing", "Shared playlist"))
+        } finally {
+            PendingImportStore.clearAll()
+            Settings.replaceSharedForTest(null)
+        }
+    }
+
+    @Test
+    fun findMostAdvancedMatchDoesNotMatchBlankTitles() {
+        Settings.replaceSharedForTest(Settings(MapSettings()))
+        try {
+            val blank =
+                pendingSnapshot(
+                    id = "blank",
+                    importedSoFar = 10,
+                    resolvedSoFar = 10,
+                    pausedAtEpochMs = 1_000L,
+                    playlistTitle = "   ",
+                )
+            val titled =
+                pendingSnapshot(
+                    id = "titled",
+                    importedSoFar = 5,
+                    resolvedSoFar = 5,
+                    pausedAtEpochMs = 2_000L,
+                    playlistTitle = "Shared Playlist",
+                )
+            PendingImportStore.save(blank)
+            PendingImportStore.save(titled)
+
+            assertNull(PendingImportStore.findMostAdvancedMatch(null, ""))
+            assertNull(PendingImportStore.findMostAdvancedMatch(null, "   "))
+            assertEquals(
+                titled.id,
+                PendingImportStore.findMostAdvancedMatch(null, "  shared playlist  ")?.id,
+            )
+        } finally {
+            PendingImportStore.clearAll()
+            Settings.replaceSharedForTest(null)
+        }
+    }
+
+    private fun pendingSnapshot(
+        id: String,
+        importedSoFar: Int,
+        resolvedSoFar: Int,
+        pausedAtEpochMs: Long,
+        sourceImportId: String? = null,
+        playlistTitle: String = "Shared playlist",
+    ): PendingImportSnapshot =
+        PendingImportSnapshot(
+            id = id,
+            playlistTitle = playlistTitle,
+            source = "Spotify",
+            destinationKind = PendingImportDestinationKind.LOCAL,
+            sourceImportId = sourceImportId,
+            totalSourceTracks = 500,
+            importedSoFar = importedSoFar,
+            resolvedSoFar = resolvedSoFar,
+            remainingTracks = emptyList(),
+            pausedAtEpochMs = pausedAtEpochMs,
+            resumeAfterEpochMs = pausedAtEpochMs + 60_000L,
+            pauseReason = PendingImportPauseReason.RATE_LIMITED,
+        )
+
+    @Test
     fun pauseReasonDistinguishesNetworkYoutubeUnavailableAndRateLimited() =
         runBlocking {
             val path = Files.createTempFile("playlist-pause-reasons", ".db")
@@ -1919,7 +2095,7 @@ class PlaylistImportProgressTest {
                                 destination = PlaylistImportManager.Destination.NewLocal,
                                 provider = ImportSourceType.SPOTIFY,
                                 onCoolingDown = { _, _, _ ->
-                                    if (offlineAtEnd && videoRequests.get() >= 6) {
+                                    if (offlineAtEnd && requests.get() >= 6) {
                                         connected.set(false)
                                     }
                                 },
@@ -2004,6 +2180,10 @@ class PlaylistImportProgressTest {
                 }
             val tube = InnerTube(client, retryDelay = {})
             val controller = instantResolvingRateLimitController()
+            repeat(ImportRateLimitController.RAMP_SUCCESS_THRESHOLD) {
+                controller.execute { }
+            }
+            assertEquals(2, controller.currentConcurrency)
             Settings.replaceSharedForTest(Settings(MapSettings()))
             try {
                 PendingImportStore.clearAll()
@@ -2138,10 +2318,13 @@ class PlaylistImportProgressTest {
                         repository = YouTubeRepository(tube),
                         rateLimitController = controller,
                     )
-                val result =
-                    manager
-                        .importTracksProgressively(
-                            name = "Patient List",
+                val fakeNow = AtomicLong(10_000_000L)
+                val states = mutableListOf<ImportProgressState>()
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = "Patient List",
                             tracks =
                                 listOf(
                                     PlaylistImportManager.CsvTrack(
@@ -2153,16 +2336,25 @@ class PlaylistImportProgressTest {
                                 ),
                             destination = PlaylistImportManager.Destination.NewLocal,
                             provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = { states += it },
+                            nowMs = { fakeNow.get() },
+                            delayMs = { ms -> fakeNow.addAndGet(ms) },
                         ).getOrThrow()
-                assertEquals(1, result.resolvedSongCount)
-                assertEquals(1, result.result.importedSongCount)
-                assertTrue(result.pendingTracks.isEmpty())
-                assertFalse(result.pausedForRateLimit)
-                assertNull(result.pauseReason)
                 assertEquals(4, searchRequests.get())
+                assertEquals(1, completed.resolvedTracks)
+                assertEquals(1, completed.importedTracks)
+                assertTrue(completed.pendingTracks.isEmpty())
+                assertTrue(states.none { it is ImportProgressState.Paused })
+                val coolingResumeAt =
+                    states
+                        .filterIsInstance<ImportProgressState.CoolingDown>()
+                        .map { it.resumeAtEpochMs }
+                        .distinct()
+                assertEquals(3, coolingResumeAt.size)
                 assertEquals(
                     listOf("yt-patient"),
-                    database.dao().playlistSongMaps(result.result.playlist.id, 0).map { it.songId },
+                    database.dao().playlistSongMaps(completed.playlistId!!, 0).map { it.songId },
                 )
             } finally {
                 controller.reset()
@@ -2294,15 +2486,1607 @@ class PlaylistImportProgressTest {
         assertEquals(SongMatchEngine.Confidence.SURE, takeFive?.confidence)
     }
 
-    private fun instantResolvingRateLimitController(): ImportRateLimitController {
+    @Test
+    fun candidatePoolResolvesSecondSongFromFirstSearchWithoutExtraRequest() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-candidate-pool", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val searchRequests = AtomicInteger(0)
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        if (query.contains("Pool First")) {
+                            searchRequests.incrementAndGet()
+                            val response =
+                                songSearchResponse(
+                                    listOf(
+                                        songSearchRow("yt-pool-first", "Pool First", "Pool Artist", "3:00"),
+                                        songSearchRow("yt-pool-second", "Pool Second", "Pool Artist", "3:10"),
+                                    ),
+                                )
+                            return@MockEngine respond(response, headers = jsonHeaders)
+                        }
+                        if (query.contains("Pool Second")) {
+                            searchRequests.incrementAndGet()
+                        }
+                        respond("{}", headers = jsonHeaders)
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController()
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val localFillers =
+                    (1..9).map { index ->
+                        PlaylistImportManager.CsvTrack(
+                            title = "Local Filler $index",
+                            artist = "Artist",
+                            videoId = null,
+                            directReference = "file:///music/filler-$index.mp3",
+                            isResolvedLocalReference = true,
+                        )
+                    }
+                val tracks =
+                    listOf(
+                        PlaylistImportManager.CsvTrack(
+                            title = "Pool First",
+                            artist = "Pool Artist",
+                            videoId = null,
+                            durationSeconds = 180L,
+                        ),
+                    ) + localFillers +
+                        listOf(
+                            PlaylistImportManager.CsvTrack(
+                                title = "Pool Second",
+                                artist = "Pool Artist",
+                                videoId = null,
+                                durationSeconds = 190L,
+                            ),
+                        )
+                val result =
+                    manager
+                        .importTracksProgressively(
+                            name = "Candidate Pool",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                        ).getOrThrow()
+                assertEquals(11, result.resolvedSongCount)
+                assertEquals(11, result.result.importedSongCount)
+                assertEquals(1, searchRequests.get())
+                assertEquals(1, result.resolutionStats.fastPathCandidatePool)
+                val persistedIds = database.dao().playlistSongMaps(result.result.playlist.id, 0).map { it.songId }
+                assertEquals(11, persistedIds.size)
+                assertEquals("yt-pool-first", persistedIds.first())
+                assertEquals("yt-pool-second", persistedIds.last())
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun progressiveImportNotifiesFirstChunkOfTenBeforeRemainingTracksInOrder() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-ready-chunks", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val client = HttpClient(MockEngine { error("Local references must not use the network") })
+            val tube = InnerTube(client, retryDelay = {})
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                val manager = PlaylistImportManager(database, YouTubeRepository(tube))
+                val tracks =
+                    (1..25).map { index ->
+                        PlaylistImportManager.CsvTrack(
+                            title = "Ready $index",
+                            artist = "Artist",
+                            videoId = null,
+                            directReference = "file:///music/ready-$index.mp3",
+                            isResolvedLocalReference = true,
+                        )
+                    }
+                val events = mutableListOf<String>()
+                val readyCalls = mutableListOf<Pair<String, Int>>()
+                val result =
+                    manager
+                        .importTracksProgressively(
+                            name = "Chunk Notify",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.FILE_OR_TEXT,
+                            onResolving = { resolved, _, _ -> events += "resolve:$resolved" },
+                            onSaving = { imported, _, _ -> events += "save:$imported" },
+                            onPlaylistReady = { playlistId, importedSoFar ->
+                                readyCalls += playlistId to importedSoFar
+                                events += "ready:$importedSoFar"
+                            },
+                        ).getOrThrow()
+                assertEquals(25, result.result.importedSongCount)
+                assertEquals(
+                    listOf(
+                        result.result.playlist.id to PlaylistImportManager.FIRST_LOCAL_IMPORT_CHUNK_SIZE,
+                        result.result.playlist.id to 25,
+                    ),
+                    readyCalls,
+                )
+                val firstReadyIndex = events.indexOf("ready:10")
+                val lastResolveIndex = events.lastIndexOf("resolve:25")
+                assertTrue(firstReadyIndex >= 0)
+                assertTrue(lastResolveIndex > firstReadyIndex)
+                assertEquals(
+                    (1..25).map { "file:///music/ready-$it.mp3" },
+                    database.dao().playlistSongMaps(result.result.playlist.id, 0).map { it.songId },
+                )
+            } finally {
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun executeImportAutoResumesAfterTemporaryThrottleWithoutPausing() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-auto-resume", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val blocked = AtomicBoolean(true)
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        when {
+                            query.contains("Auto A") -> {
+                                respond(
+                                    songSearchResponse(
+                                        listOf(songSearchRow("yt-auto-a", "Auto A", "Artist", "3:00")),
+                                    ),
+                                    headers = jsonHeaders,
+                                )
+                            }
+
+                            query.contains("Auto B") && blocked.get() -> {
+                                respond("", HttpStatusCode.Forbidden, jsonHeaders)
+                            }
+
+                            query.contains("Auto B") -> {
+                                respond(
+                                    songSearchResponse(
+                                        listOf(songSearchRow("yt-auto-b", "Auto B", "Artist", "3:10")),
+                                    ),
+                                    headers = jsonHeaders,
+                                )
+                            }
+
+                            else -> {
+                                respond("{}", headers = jsonHeaders)
+                            }
+                        }
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController()
+            val fakeNow = AtomicLong(5_000_000L)
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val tracks =
+                    listOf(
+                        PlaylistImportManager.CsvTrack("Auto A", "Artist", null, durationSeconds = 180L),
+                        PlaylistImportManager.CsvTrack("Auto B", "Artist", null, durationSeconds = 190L),
+                    )
+                val states = mutableListOf<ImportProgressState>()
+                var autoResumeDelays = 0
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = "Auto Resume",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = { states += it },
+                            nowMs = { fakeNow.get() },
+                            delayMs = { ms ->
+                                autoResumeDelays++
+                                fakeNow.addAndGet(ms)
+                                blocked.set(false)
+                            },
+                        ).getOrThrow()
+                assertEquals(2, completed.resolvedTracks)
+                assertEquals(2, completed.importedTracks)
+                assertTrue(completed.pendingTracks.isEmpty())
+                assertTrue(states.none { it is ImportProgressState.Paused })
+                assertTrue(states.any { it is ImportProgressState.CoolingDown })
+                assertEquals(1, autoResumeDelays)
+                assertTrue(PendingImportStore.list().isEmpty())
+                assertEquals(
+                    listOf("yt-auto-a", "yt-auto-b"),
+                    database.dao().playlistSongMaps(completed.playlistId!!, 0).map { it.songId },
+                )
+                val completedState = states.filterIsInstance<ImportProgressState.Completed>().single()
+                assertEquals(2, completedState.importedTracks)
+                assertNull(completedState.pausedReason)
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun executeImportPausesWithIntactSnapshotWhenFailurePersistsAfterAutoResumes() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-auto-resume-fail", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        when {
+                            query.contains("Persistent A") -> {
+                                respond(
+                                    songSearchResponse(
+                                        listOf(songSearchRow("yt-persist-a", "Persistent A", "Artist", "3:00")),
+                                    ),
+                                    headers = jsonHeaders,
+                                )
+                            }
+
+                            query.contains("Persistent B") -> {
+                                respond("", HttpStatusCode.Forbidden, jsonHeaders)
+                            }
+
+                            else -> {
+                                respond("{}", headers = jsonHeaders)
+                            }
+                        }
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController()
+            val fakeNow = AtomicLong(7_000_000L)
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val tracks =
+                    listOf(
+                        PlaylistImportManager.CsvTrack("Persistent A", "Artist", null, durationSeconds = 180L),
+                        PlaylistImportManager.CsvTrack("Persistent B", "Artist", null, durationSeconds = 190L),
+                    )
+                val states = mutableListOf<ImportProgressState>()
+                var delayCalls = 0
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = "Persistent Pause",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = { states += it },
+                            nowMs = { fakeNow.get() },
+                            delayMs = { ms ->
+                                delayCalls++
+                                fakeNow.addAndGet(ms)
+                            },
+                            maxAutoResumeAttempts = 2,
+                        ).getOrThrow()
+                assertEquals(2, delayCalls)
+                val pausedState = states.filterIsInstance<ImportProgressState.Paused>().single()
+                assertEquals(1, pausedState.importedTracks)
+                assertEquals(1, pausedState.pendingTracksCount)
+                assertEquals(PendingImportPauseReason.RATE_LIMITED, pausedState.reason)
+                assertTrue(states.none { it is ImportProgressState.Completed })
+                val pendingImportId = completed.pendingImportId!!
+                val snapshot = PendingImportStore.get(pendingImportId)
+                assertNotNull(snapshot)
+                assertEquals(1, snapshot?.importedSoFar)
+                assertEquals(1, snapshot?.resolvedSoFar)
+                assertEquals(2, snapshot?.totalSourceTracks)
+                assertEquals(listOf("Persistent B"), snapshot?.remainingTracks?.map { it.title })
+                assertEquals(listOf("Persistent B"), completed.pendingTracks.map { it.title })
+                assertEquals(
+                    listOf("yt-persist-a"),
+                    database.dao().playlistSongMaps(completed.playlistId!!, 0).map { it.songId },
+                )
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    private fun instantResolvingRateLimitController(
+        maxTransientAttempts: Int = ImportRateLimitController.DEFAULT_MAX_TRANSIENT_ATTEMPTS,
+    ): ImportRateLimitController {
         val clock = AtomicLong(10_000_000L)
         return ImportRateLimitController(
             nowMs = { clock.get() },
             delayMs = { ms -> clock.addAndGet(ms) },
             jitterMs = { _, _ -> 0L },
             isNetworkConnected = { true },
+            maxTransientAttempts = maxTransientAttempts,
         )
     }
+
+    @Test
+    fun html1103EmptyBodyAnd429RetryAfterPreserveHttpStatusAndStopLadder() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-http-diagnostics", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val requestCount = AtomicInteger(0)
+            val htmlHeaders =
+                headersOf(
+                    HttpHeaders.ContentType to listOf("text/html"),
+                    HttpHeaders.ContentLength to listOf("1103"),
+                )
+            val rateLimitedHeaders =
+                headersOf(
+                    HttpHeaders.ContentType to listOf("text/html"),
+                    HttpHeaders.ContentLength to listOf("1103"),
+                    HttpHeaders.RetryAfter to listOf("90"),
+                )
+            val client =
+                HttpClient(
+                    ImportGuardedHttpEngine(
+                        MockEngine { request ->
+                            val pathName = request.url.encodedPath
+                            if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                                return@MockEngine respond("{}", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                            }
+                            val attempt = requestCount.incrementAndGet()
+                            if (attempt == 1) {
+                                respond("", HttpStatusCode.OK, htmlHeaders)
+                            } else {
+                                respond("", HttpStatusCode.TooManyRequests, rateLimitedHeaders)
+                            }
+                        },
+                    ),
+                ) {
+                    followRedirects = false
+                    install(ImportHttpGuard)
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val clock = AtomicLong(10_000_000L)
+            val waitDelays = mutableListOf<Long>()
+            val completedErrors = mutableListOf<Throwable>()
+            val controller =
+                ImportRateLimitController(
+                    nowMs = { clock.get() },
+                    delayMs = { ms ->
+                        waitDelays += ms
+                        clock.addAndGet(ms)
+                    },
+                    jitterMs = { _, _ -> 0L },
+                    isNetworkConnected = { true },
+                    maxTransientAttempts = 2,
+                    onRequestCompleted = { _, error ->
+                        if (error != null) completedErrors += error
+                    },
+                )
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PlaybackEventLog.clear()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val track =
+                    PlaylistImportManager.CsvTrack(
+                        title = "Blocked Html Track",
+                        artist = "Artist",
+                        videoId = null,
+                        album = "Some Album",
+                        durationSeconds = 180L,
+                    )
+                val firstResult =
+                    manager
+                        .importTracksProgressively(
+                            name = "HTTP Diagnostics",
+                            tracks = listOf(track),
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                        ).getOrThrow()
+
+                assertEquals(1, requestCount.get())
+                assertTrue(waitDelays.isEmpty())
+                assertEquals(ImportRateLimitController.CircuitState.OPEN, controller.currentState)
+                assertEquals(1, controller.currentOpenStrikes)
+                assertEquals(300_000L, controller.currentCooldownUntilMs - clock.get())
+                assertTrue(firstResult.pausedForRateLimit)
+                assertEquals(PendingImportPauseReason.RATE_LIMITED, firstResult.pauseReason)
+                assertEquals(listOf("Blocked Html Track"), firstResult.pendingTracks.map { it.title })
+                assertTrue(firstResult.unresolvedTracks.isEmpty())
+                assertTrue(firstResult.reviewTracks.isEmpty())
+                assertEquals(0, firstResult.resolvedSongCount)
+
+                assertEquals(1, completedErrors.size)
+                assertTrue(completedErrors[0] is ImportHttpException)
+                val htmlError = completedErrors[0] as ImportHttpException
+                assertEquals(200, htmlError.statusCode)
+                assertEquals("text/html", htmlError.contentType)
+                assertTrue(htmlError.isBlockResponse)
+                assertTrue(htmlError.message.orEmpty().contains("HTTP 200"))
+                assertTrue(htmlError.message.orEmpty().contains("content-length=1103"))
+                val htmlBodyError = IllegalStateException("Content-Length mismatch (expected 1103, got 0)")
+                assertTrue(controller.isTransientOrThrottleError(htmlBodyError))
+                assertTrue(controller.isRateLimitOrBlockError(htmlBodyError))
+
+                val secondResult =
+                    manager
+                        .importTracksProgressively(
+                            name = "HTTP Diagnostics",
+                            tracks = listOf(track),
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                        ).getOrThrow()
+
+                assertEquals(2, requestCount.get())
+                assertEquals(listOf(300_000L), waitDelays)
+                assertEquals(ImportRateLimitController.CircuitState.OPEN, controller.currentState)
+                assertEquals(2, controller.currentOpenStrikes)
+                assertEquals(
+                    "errors=${completedErrors.map { "${it::class.simpleName}:${it.message}" }}",
+                    600_000L,
+                    controller.currentCooldownUntilMs - clock.get(),
+                )
+                assertTrue(secondResult.pausedForRateLimit)
+                assertEquals(PendingImportPauseReason.RATE_LIMITED, secondResult.pauseReason)
+                assertEquals(listOf("Blocked Html Track"), secondResult.pendingTracks.map { it.title })
+                assertTrue(secondResult.unresolvedTracks.isEmpty())
+                assertTrue(secondResult.reviewTracks.isEmpty())
+                assertEquals(0, secondResult.resolvedSongCount)
+
+                assertEquals(2, completedErrors.size)
+                assertTrue(completedErrors[1] is ImportHttpException)
+                val rateLimitError = completedErrors[1] as ImportHttpException
+                assertEquals(429, rateLimitError.statusCode)
+                assertEquals("90", rateLimitError.retryAfterHeader)
+                assertEquals(90_000L, rateLimitError.retryAfterMs)
+                assertTrue(rateLimitError.isBlockResponse)
+                assertTrue(rateLimitError.message.orEmpty().contains("HTTP 429"))
+                assertTrue(rateLimitError.message.orEmpty().contains("retry-after=90"))
+                assertEquals(90_000L, controller.extractRetryAfterMs(rateLimitError))
+
+                val logText = PlaybackEventLog.events.value.joinToString("\n") { it.message }
+                assertTrue(logText.contains("HTTP 429"))
+                assertTrue(logText.contains("retry-after=90"))
+                assertTrue(logText.contains("ImportHttpException"))
+                assertTrue(!logText.contains("(IllegalStateException)"))
+            } finally {
+                controller.reset()
+                PlaybackEventLog.clear()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun persistentBlockAutoResumesWithEscalatingWaitsAndCredibleEta() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-escalating-resume", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val searchRequests = AtomicInteger(0)
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val attempt = searchRequests.incrementAndGet()
+                        if (attempt <= 3) {
+                            return@MockEngine respond("", HttpStatusCode.Forbidden, jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        val response =
+                            if (query.contains("Escalating Track")) {
+                                songSearchResponse(
+                                    listOf(songSearchRow("yt-escalating", "Escalating Track", "Artist", "3:00")),
+                                )
+                            } else {
+                                "{}"
+                            }
+                        respond(response, headers = jsonHeaders)
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController(maxTransientAttempts = 1)
+            val fakeNow = AtomicLong(10_000_000L)
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val delays = mutableListOf<Long>()
+                val states = mutableListOf<ImportProgressState>()
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = "Escalating Resume",
+                            tracks =
+                                listOf(
+                                    PlaylistImportManager.CsvTrack(
+                                        title = "Escalating Track",
+                                        artist = "Artist",
+                                        videoId = null,
+                                        durationSeconds = 180L,
+                                    ),
+                                ),
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = { states += it },
+                            nowMs = { fakeNow.get() },
+                            delayMs = { ms ->
+                                delays += ms
+                                fakeNow.addAndGet(ms)
+                            },
+                        ).getOrThrow()
+
+                assertEquals(listOf(300_000L, 600_000L, 900_000L), delays)
+                assertTrue(delays[0] < delays[1] && delays[1] < delays[2])
+                assertEquals(4, searchRequests.get())
+                assertEquals(1, completed.resolvedTracks)
+                assertEquals(1, completed.importedTracks)
+                assertTrue(completed.pendingTracks.isEmpty())
+                assertTrue(states.none { it is ImportProgressState.Paused })
+                val coolingResumeAt = states.filterIsInstance<ImportProgressState.CoolingDown>().map { it.resumeAtEpochMs }
+                assertTrue(coolingResumeAt.isNotEmpty())
+                assertEquals(coolingResumeAt.sorted(), coolingResumeAt)
+                val distinctResumeAt = coolingResumeAt.distinct()
+                assertEquals(3, distinctResumeAt.size)
+                assertTrue(
+                    distinctResumeAt[0] < distinctResumeAt[1] && distinctResumeAt[1] < distinctResumeAt[2],
+                )
+                states
+                    .filterIsInstance<ImportProgressState.ResolvingTracks>()
+                    .forEach { state ->
+                        state.estimatedRemainingSeconds?.let { eta ->
+                            assertTrue("ETA must be positive, got $eta", eta >= 1)
+                            assertTrue("ETA must be credible, got $eta", eta <= 7_200)
+                        }
+                    }
+                assertEquals(
+                    listOf("yt-escalating"),
+                    database.dao().playlistSongMaps(completed.playlistId!!, 0).map { it.songId },
+                )
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun large2000TrackImportSustainsRateAndPreservesOrderAndDuplicates() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-2000", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val titles = MutableList(2000) { "Song ${it + 1}" }
+            for (index in 0 until 10) {
+                titles[1990 + index] = "Song ${index + 1}"
+            }
+            val blocked265 = AtomicBoolean(true)
+            val searchRequests = AtomicInteger(0)
+            val songNumberRegex = Regex("""Song (\d+)""")
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        searchRequests.incrementAndGet()
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        val songNumber =
+                            songNumberRegex
+                                .find(query)
+                                ?.groupValues
+                                ?.get(1)
+                                ?.toIntOrNull()
+                        if (songNumber == 265 && blocked265.compareAndSet(true, false)) {
+                            return@MockEngine respond("", HttpStatusCode.Forbidden, jsonHeaders)
+                        }
+                        if (songNumber == null) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val response =
+                            songSearchResponse(
+                                listOf(songSearchRow("yt-$songNumber", "Song $songNumber", "Artist", "3:00")),
+                            )
+                        respond(response, headers = jsonHeaders)
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController(maxTransientAttempts = 1)
+            val fakeNow = AtomicLong(10_000_000L)
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val tracks =
+                    titles.map { title ->
+                        PlaylistImportManager.CsvTrack(
+                            title = title,
+                            artist = "Artist",
+                            videoId = null,
+                            durationSeconds = 180L,
+                        )
+                    }
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = "Two Thousand",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = {},
+                            nowMs = { fakeNow.get() },
+                            delayMs = { ms -> fakeNow.addAndGet(ms) },
+                        ).getOrThrow()
+
+                assertTrue(
+                    "Expected sustained request counting, got ${controller.currentSessionRequestCount}",
+                    controller.currentSessionRequestCount >= ImportRateLimitController.SUSTAINED_REQUEST_THRESHOLD,
+                )
+                assertEquals(2000, completed.totalSourceTracks)
+                assertEquals(2000, completed.resolvedTracks)
+                assertEquals(2000, completed.importedTracks)
+                assertTrue(completed.pendingTracks.isEmpty())
+                val expectedIds = titles.map { title -> "yt-${title.substringAfter("Song ")}" }
+                assertEquals(
+                    expectedIds,
+                    database.dao().playlistSongMaps(completed.playlistId!!, 0).map { it.songId },
+                )
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun duplicateTrackSeparatedByPauseIsPreservedInOrderOnResume() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-paused-duplicate", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val blockedB = AtomicBoolean(true)
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        val response =
+                            when {
+                                query.contains("Track A") -> {
+                                    songSearchResponse(
+                                        listOf(songSearchRow("yt-a", "Track A", "Artist", "3:00")),
+                                    )
+                                }
+
+                                query.contains("Blocked Track B") && blockedB.get() -> {
+                                    return@MockEngine respond("", HttpStatusCode.Forbidden, jsonHeaders)
+                                }
+
+                                query.contains("Blocked Track B") -> {
+                                    songSearchResponse(
+                                        listOf(songSearchRow("yt-b", "Blocked Track B", "Artist", "3:00")),
+                                    )
+                                }
+
+                                else -> {
+                                    "{}"
+                                }
+                            }
+                        respond(response, headers = jsonHeaders)
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController(maxTransientAttempts = 1)
+            val fakeNow = AtomicLong(11_000_000L)
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val tracks =
+                    listOf(
+                        PlaylistImportManager.CsvTrack("Track A", "Artist", null, durationSeconds = 180L),
+                        PlaylistImportManager.CsvTrack("Blocked Track B", "Artist", null, durationSeconds = 180L),
+                        PlaylistImportManager.CsvTrack("Track A", "Artist", null, durationSeconds = 180L),
+                    )
+                val states = mutableListOf<ImportProgressState>()
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = "Paused Duplicate",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = { states += it },
+                            nowMs = { fakeNow.get() },
+                            delayMs = { ms ->
+                                blockedB.set(false)
+                                fakeNow.addAndGet(ms)
+                            },
+                        ).getOrThrow()
+
+                assertTrue(states.any { it is ImportProgressState.CoolingDown })
+                assertTrue(states.none { it is ImportProgressState.Paused })
+                assertEquals(3, completed.resolvedTracks)
+                assertEquals(3, completed.importedTracks)
+                assertTrue(completed.pendingTracks.isEmpty())
+                assertEquals(
+                    listOf("yt-a", "yt-b", "yt-a"),
+                    database.dao().playlistSongMaps(completed.playlistId!!, 0).map { it.songId },
+                )
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun executeImportReportsCredibleEtaAndResetsWindowAfterCoolingDown() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-eta", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val networkRequests = AtomicInteger(0)
+            val elevenResolved = CompletableDeferred<Unit>()
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        if (!query.contains("Network Track")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val attempt = networkRequests.incrementAndGet()
+                        if (attempt == 1) {
+                            elevenResolved.await()
+                            return@MockEngine respond("", HttpStatusCode.Forbidden, jsonHeaders)
+                        }
+                        respond(
+                            songSearchResponse(
+                                listOf(songSearchRow("yt-network", "Network Track", "Artist", "3:00")),
+                            ),
+                            headers = jsonHeaders,
+                        )
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController(maxTransientAttempts = 2)
+            val fakeNow = AtomicLong(10_000_000L)
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val tracks =
+                    (1..19).map { index ->
+                        PlaylistImportManager.CsvTrack(
+                            title = "Local $index",
+                            artist = "Artist",
+                            videoId = null,
+                            directReference = "file:///music/eta-$index.mp3",
+                            isResolvedLocalReference = true,
+                        )
+                    } +
+                        PlaylistImportManager.CsvTrack(
+                            title = "Network Track",
+                            artist = "Artist",
+                            videoId = null,
+                            durationSeconds = 180L,
+                        )
+                val resolvedSamples = AtomicInteger(0)
+                val states = mutableListOf<ImportProgressState>()
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = "Eta Playlist",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = { state ->
+                                states += state
+                                if (state is ImportProgressState.ResolvingTracks && state.resolved > 0) {
+                                    if (resolvedSamples.incrementAndGet() == 11) {
+                                        elevenResolved.complete(Unit)
+                                    }
+                                }
+                            },
+                            nowMs = { fakeNow.getAndAdd(1_000L) },
+                            delayMs = { ms -> fakeNow.addAndGet(ms) },
+                        ).getOrThrow()
+                assertEquals(20, completed.resolvedTracks)
+                assertEquals(20, completed.importedTracks)
+                assertTrue(completed.pendingTracks.isEmpty())
+                val resolvingStates = states.filterIsInstance<ImportProgressState.ResolvingTracks>()
+                assertNull(resolvingStates.first().estimatedRemainingSeconds)
+                val coolingIndex = states.indexOfFirst { it is ImportProgressState.CoolingDown }
+                assertTrue("Expected a CoolingDown state", coolingIndex >= 0)
+                val preCoolingEtas =
+                    states
+                        .take(coolingIndex)
+                        .filterIsInstance<ImportProgressState.ResolvingTracks>()
+                        .mapNotNull { it.estimatedRemainingSeconds }
+                assertTrue("Expected a non-null ETA before cooling down", preCoolingEtas.isNotEmpty())
+                assertTrue(preCoolingEtas.all { it in 1..60 })
+                val afterCooling =
+                    states.drop(coolingIndex + 1).filterIsInstance<ImportProgressState.ResolvingTracks>()
+                assertTrue(afterCooling.isNotEmpty())
+                assertNull(
+                    "ETA window must reset after CoolingDown",
+                    afterCooling.first().estimatedRemainingSeconds,
+                )
+                resolvingStates.forEach { state ->
+                    state.estimatedRemainingSeconds?.let { eta ->
+                        assertTrue("ETA must stay credible, got $eta", eta in 1..60)
+                    }
+                }
+                assertEquals(
+                    (1..19).map { "file:///music/eta-$it.mp3" } + "yt-network",
+                    database.dao().playlistSongMaps(completed.playlistId!!, 0).map { it.songId },
+                )
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun resumingAfterZeroProgressFailureOnExistingPlaylistDoesNotDuplicateExistingSong() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-existing-duplicate", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val blocked = AtomicBoolean(true)
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        val response =
+                            when {
+                                query.contains("Blocked Track") && blocked.get() -> {
+                                    return@MockEngine respond("", HttpStatusCode.Forbidden, jsonHeaders)
+                                }
+
+                                query.contains("Blocked Track") -> {
+                                    songSearchResponse(
+                                        listOf(songSearchRow("yt-b", "Blocked Track", "Artist", "3:00")),
+                                    )
+                                }
+
+                                query.contains("Song A") -> {
+                                    songSearchResponse(
+                                        listOf(songSearchRow("yt-a", "Song A", "Artist", "3:00")),
+                                    )
+                                }
+
+                                else -> {
+                                    "{}"
+                                }
+                            }
+                        respond(response, headers = jsonHeaders)
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController(maxTransientAttempts = 1)
+            val fakeNow = AtomicLong(12_000_000L)
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val dao = database.dao()
+                val existingId = "existing-playlist"
+                dao.upsert(
+                    PlaylistEntity(
+                        id = existingId,
+                        name = "Existing Playlist",
+                        isLocal = true,
+                        isEditable = true,
+                    ),
+                )
+                dao.upsert(SongEntity(id = "yt-a", title = "Song A", duration = 180))
+                dao.insert(PlaylistSongMap(playlistId = existingId, songId = "yt-a", position = 0))
+                val existingPlaylist = dao.findPlaylistEntity(existingId)!!
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val tracks =
+                    listOf(
+                        PlaylistImportManager.CsvTrack("Blocked Track", "Artist", null, durationSeconds = 180L),
+                        PlaylistImportManager.CsvTrack("Song A", "Artist", null, durationSeconds = 180L),
+                    )
+                val states = mutableListOf<ImportProgressState>()
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = existingPlaylist.name,
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.EXISTING(existingPlaylist),
+                            provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = { states += it },
+                            nowMs = { fakeNow.get() },
+                            delayMs = { ms ->
+                                blocked.set(false)
+                                fakeNow.addAndGet(ms)
+                            },
+                        ).getOrThrow()
+                assertEquals(2, completed.resolvedTracks)
+                assertEquals(1, completed.importedTracks)
+                assertTrue(completed.pendingTracks.isEmpty())
+                assertTrue(states.none { it is ImportProgressState.Paused })
+                assertEquals(
+                    listOf("yt-a", "yt-b"),
+                    dao.playlistSongMaps(existingId, 0).map { it.songId },
+                )
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun largeImportStartsPacedInsertsBreathersAndNeverRaisesRateAfterBlock() =
+        runBlocking {
+            val clock = AtomicLong(20_000_000L)
+            val delays = mutableListOf<Long>()
+            val controller =
+                ImportRateLimitController(
+                    nowMs = { clock.get() },
+                    delayMs = { ms ->
+                        delays += ms
+                        clock.addAndGet(ms)
+                    },
+                    jitterMs = { _, _ -> 0L },
+                    isNetworkConnected = { true },
+                )
+            controller.beginImportSession(ImportRateLimitController.LARGE_IMPORT_TRACK_THRESHOLD)
+            assertTrue(controller.isLargeImportMode)
+            assertTrue(controller.currentRatePerSecond <= ImportRateLimitController.LARGE_IMPORT_RATE_PER_SEC)
+            assertEquals(ImportRateLimitController.LARGE_IMPORT_CONCURRENCY, controller.currentConcurrency)
+
+            repeat(ImportRateLimitController.BREATHER_EVERY_REQUESTS + 1) {
+                controller.execute { "ok" }
+            }
+            assertTrue(
+                "Expected a periodic breather delay, got $delays",
+                delays.any { it >= ImportRateLimitController.BREATHER_DURATION_MS },
+            )
+            assertTrue(controller.currentRatePerSecond <= ImportRateLimitController.LARGE_IMPORT_RATE_PER_SEC)
+
+            runCatching {
+                controller.execute(maxAttempts = 1) {
+                    throw ImportHttpException(
+                        statusCode = 403,
+                        contentType = "text/html",
+                        isBlockResponse = true,
+                        message = "YouTube import blocked with HTTP 403",
+                    )
+                }
+            }.exceptionOrNull()?.let { assertNotNull(it) }
+            assertTrue(controller.isLockedAfterBlock)
+            assertEquals(ImportRateLimitController.CircuitState.OPEN, controller.currentState)
+            assertTrue(controller.currentRatePerSecond <= ImportRateLimitController.POST_BLOCK_MAX_RATE_PER_SEC)
+            assertTrue(controller.currentConcurrency <= ImportRateLimitController.LARGE_IMPORT_CONCURRENCY)
+
+            controller.execute { "recovered" }
+            assertTrue(controller.isLargeImportMode)
+            assertTrue(controller.currentRatePerSecond <= ImportRateLimitController.POST_BLOCK_MAX_RATE_PER_SEC)
+            repeat(ImportRateLimitController.RAMP_SUCCESS_THRESHOLD * 2) {
+                controller.execute { "ok" }
+            }
+            assertTrue(controller.isLargeImportMode)
+            assertTrue(controller.isLockedAfterBlock)
+            assertTrue(
+                "Rate must not rise after block in the same import, got ${controller.currentRatePerSecond}",
+                controller.currentRatePerSecond <= ImportRateLimitController.POST_BLOCK_MAX_RATE_PER_SEC,
+            )
+            assertEquals(1, controller.currentConcurrency)
+        }
+
+    @Test
+    fun persistedBlockCooldownHydratesAcrossRestartAndLogsBlockDetails() =
+        runBlocking {
+            val clock = AtomicLong(30_000_000L)
+            var persistedUntil = 0L
+            var persistedStrikes = 0
+            val logLines = mutableListOf<String>()
+            val firstController =
+                ImportRateLimitController(
+                    nowMs = { clock.get() },
+                    delayMs = { ms -> clock.addAndGet(ms) },
+                    jitterMs = { _, _ -> 0L },
+                    isNetworkConnected = { true },
+                    loadPersistedCooldown = { persistedUntil to persistedStrikes },
+                    savePersistedCooldown = { untilMs, strikes ->
+                        persistedUntil = untilMs
+                        persistedStrikes = strikes
+                    },
+                )
+            firstController.debugBlockLogger = { message -> logLines += message }
+
+            val failure =
+                runCatching {
+                    firstController.execute(maxAttempts = 1) {
+                        throw ImportHttpException(
+                            statusCode = 403,
+                            contentType = "text/html",
+                            isBlockResponse = true,
+                            message = "YouTube import blocked with HTTP 403, content-type=text/html, content-length=1103",
+                        )
+                    }
+                }.exceptionOrNull()
+            assertNotNull(failure)
+            assertEquals(ImportRateLimitController.BLOCK_BASE_COOLDOWN_MS, persistedUntil - clock.get())
+            assertEquals(1, persistedStrikes)
+            val logLine = logLines.single()
+            assertTrue(logLine.contains("403"))
+            assertTrue(logLine.contains("sessionRequests=1"))
+            assertTrue(logLine.contains("rate=0.65"))
+            assertTrue(logLine.contains("contentType=text/html"))
+            assertTrue(logLine.contains("contentLength=1103"))
+            assertTrue(logLine.contains("cooldownSec=300"))
+            assertTrue(logLine.contains("until=$persistedUntil"))
+
+            val delays = mutableListOf<Long>()
+            val restartedController =
+                ImportRateLimitController(
+                    nowMs = { clock.get() },
+                    delayMs = { ms ->
+                        delays += ms
+                        clock.addAndGet(ms)
+                    },
+                    jitterMs = { _, _ -> 0L },
+                    isNetworkConnected = { true },
+                    loadPersistedCooldown = { persistedUntil to persistedStrikes },
+                    savePersistedCooldown = { untilMs, strikes ->
+                        persistedUntil = untilMs
+                        persistedStrikes = strikes
+                    },
+                )
+            restartedController.beginImportSession(1)
+            assertEquals(ImportRateLimitController.CircuitState.OPEN, restartedController.currentState)
+            assertEquals(persistedUntil, restartedController.currentCooldownUntilMs)
+            assertEquals(1, restartedController.currentOpenStrikes)
+            assertTrue(restartedController.isLockedAfterBlock)
+
+            val persistedCooldownUntil = persistedUntil
+            var requestClockAtSend = -1L
+            val result =
+                restartedController.execute {
+                    requestClockAtSend = clock.get()
+                    "ok"
+                }
+            assertEquals("ok", result)
+            assertTrue(delays.isNotEmpty())
+            assertTrue(delays.first() >= ImportRateLimitController.BLOCK_BASE_COOLDOWN_MS)
+            assertEquals(persistedCooldownUntil, requestClockAtSend)
+            assertEquals(ImportRateLimitController.CircuitState.CLOSED, restartedController.currentState)
+        }
+
+    @Test
+    fun resolutionStatsMeasureRealHttpRequestsAndAveragePerNetworkTrack() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-import-stats", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val albumBrowseId = "MPREb_cluster13"
+            val albumSearchRequests = AtomicInteger(0)
+            val albumBrowseRequests = AtomicInteger(0)
+            val poolSecondRequests = AtomicInteger(0)
+            val albumRows =
+                listOf(
+                    songSearchRow("yt-album-1", "Album Song One", "Test Artist", "3:00", album = "Shared Album"),
+                    songSearchRow("yt-album-2", "Album Song Two", "Test Artist", "3:20", album = "Shared Album"),
+                    songSearchRow("yt-album-3", "Album Song Three", "Test Artist", "3:40", album = "Shared Album"),
+                )
+            val standaloneResponses =
+                (1..3).associateWith { index ->
+                    songSearchResponse(
+                        listOf(songSearchRow("yt-standalone-$index", "Standalone $index", "Artist", "3:00")),
+                    )
+                }
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val response =
+                            when {
+                                pathName.endsWith("/browse") &&
+                                    body["browseId"]?.jsonPrimitive?.content == albumBrowseId -> {
+                                    albumBrowseRequests.incrementAndGet()
+                                    albumBrowseResponse(albumBrowseId, albumRows)
+                                }
+
+                                pathName.endsWith("/search") -> {
+                                    val params = body["params"]?.jsonPrimitive?.content
+                                    val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                                    when {
+                                        params == SearchFilter.ALBUM.value -> {
+                                            albumSearchRequests.incrementAndGet()
+                                            albumSearchResponse(albumBrowseId)
+                                        }
+
+                                        query.contains("Pool First") -> {
+                                            songSearchResponse(
+                                                listOf(
+                                                    songSearchRow("yt-pool-first", "Pool First", "Pool Artist", "3:00"),
+                                                    songSearchRow("yt-pool-second", "Pool Second", "Pool Artist", "3:10"),
+                                                ),
+                                            )
+                                        }
+
+                                        query.contains("Pool Second") -> {
+                                            poolSecondRequests.incrementAndGet()
+                                            "{}"
+                                        }
+
+                                        else -> {
+                                            standaloneResponses.entries
+                                                .firstOrNull { (index, _) -> query.contains("Standalone $index") }
+                                                ?.value ?: "{}"
+                                        }
+                                    }
+                                }
+
+                                else -> {
+                                    "{}"
+                                }
+                            }
+                        respond(response, headers = jsonHeaders)
+                    },
+                ) {
+                    followRedirects = false
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController()
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val poolFirst =
+                    PlaylistImportManager.CsvTrack(
+                        title = "Pool First",
+                        artist = "Pool Artist",
+                        videoId = null,
+                        durationSeconds = 180L,
+                    )
+                val poolSecond =
+                    PlaylistImportManager.CsvTrack(
+                        title = "Pool Second",
+                        artist = "Pool Artist",
+                        videoId = null,
+                        durationSeconds = 190L,
+                    )
+                val standaloneTracks =
+                    (1..3).map { index ->
+                        PlaylistImportManager.CsvTrack(
+                            title = "Standalone $index",
+                            artist = "Artist",
+                            videoId = null,
+                            durationSeconds = 180L,
+                        )
+                    }
+                val localFillers =
+                    (1..5).map { index ->
+                        PlaylistImportManager.CsvTrack(
+                            title = "Stats Local $index",
+                            artist = "Artist",
+                            videoId = null,
+                            directReference = "file:///music/stats-$index.mp3",
+                            isResolvedLocalReference = true,
+                        )
+                    }
+                val albumTracks =
+                    listOf(
+                        PlaylistImportManager.CsvTrack(
+                            title = "Album Song One",
+                            artist = "Test Artist",
+                            videoId = null,
+                            album = "Shared Album",
+                            durationSeconds = 180L,
+                            albumUri = "spotify:album:cluster13",
+                            albumArtist = "Test Artist",
+                            trackNumber = 1,
+                        ),
+                        PlaylistImportManager.CsvTrack(
+                            title = "Album Song Two",
+                            artist = "Test Artist",
+                            videoId = null,
+                            album = "Shared Album",
+                            durationSeconds = 200L,
+                            albumUri = "spotify:album:cluster13",
+                            albumArtist = "Test Artist",
+                            trackNumber = 2,
+                        ),
+                        PlaylistImportManager.CsvTrack(
+                            title = "Album Song Three",
+                            artist = "Test Artist",
+                            videoId = null,
+                            album = "Shared Album",
+                            durationSeconds = 220L,
+                            albumUri = "spotify:album:cluster13",
+                            albumArtist = "Test Artist",
+                            trackNumber = 3,
+                        ),
+                    )
+                val tracks =
+                    listOf(poolFirst) +
+                        standaloneTracks +
+                        localFillers +
+                        listOf(poolSecond) +
+                        albumTracks
+                assertEquals(13, tracks.size)
+                val result =
+                    manager
+                        .importTracksProgressively(
+                            name = "Stats Playlist",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                        ).getOrThrow()
+
+                assertEquals(13, result.resolvedSongCount)
+                assertEquals(13, result.result.importedSongCount)
+                assertTrue(result.pendingTracks.isEmpty())
+                val stats = result.resolutionStats
+                assertEquals(6, stats.httpRequestCount)
+                assertEquals(4, stats.networkAttemptedTracks)
+                assertEquals(1.5, stats.averageRequestsPerNetworkTrack, 0.0001)
+                assertTrue(stats.averageRequestsPerNetworkTrack <= 1.5)
+                assertEquals(1, stats.fastPathCandidatePool)
+                assertEquals(3, stats.fastPathAlbumPrefetch)
+                assertEquals(1, albumSearchRequests.get())
+                assertEquals(1, albumBrowseRequests.get())
+                assertEquals(0, poolSecondRequests.get())
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
+
+    @Test
+    fun etaAfterPauseIncludesRealPauseTimeAndIsMoreConservative() =
+        runBlocking {
+            val path = Files.createTempFile("playlist-eta-pause", ".db")
+            Files.deleteIfExists(path)
+            val database = getDatabaseBuilder(path.toFile()).build()
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+            val blocked = AtomicBoolean(true)
+            val trackNumberRegex = Regex("""Eta Track (\d+)""")
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val pathName = request.url.encodedPath
+                        if (!pathName.contains("/youtubei/") || !pathName.endsWith("/search")) {
+                            return@MockEngine respond("{}", headers = jsonHeaders)
+                        }
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val query = body["query"]?.jsonPrimitive?.content.orEmpty()
+                        val index =
+                            trackNumberRegex
+                                .find(query)
+                                ?.groupValues
+                                ?.get(1)
+                                ?.toIntOrNull()
+                                ?: return@MockEngine respond("{}", headers = jsonHeaders)
+                        if (index == 0 && blocked.get()) {
+                            return@MockEngine respond("", HttpStatusCode.ServiceUnavailable, jsonHeaders)
+                        }
+                        val title = "Eta Track $index"
+                        respond(
+                            songSearchResponse(
+                                listOf(songSearchRow("yt-eta-$index", title, "Artist", "3:00")),
+                            ),
+                            headers = jsonHeaders,
+                        )
+                    },
+                ) {
+                    install(ContentNegotiation) {
+                        json(Json { ignoreUnknownKeys = true })
+                    }
+                }
+            val tube = InnerTube(client, retryDelay = {})
+            val controller = instantResolvingRateLimitController(maxTransientAttempts = 1)
+            val fakeNow = AtomicLong(10_000_000L)
+            val autoResumeWaits = mutableListOf<Long>()
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            try {
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                val manager =
+                    PlaylistImportManager(
+                        database = database,
+                        repository = YouTubeRepository(tube),
+                        rateLimitController = controller,
+                    )
+                val tracks =
+                    (0 until 39).map { index ->
+                        PlaylistImportManager.CsvTrack(
+                            title = "Eta Track $index",
+                            artist = "Artist",
+                            videoId = null,
+                            durationSeconds = 180L,
+                        )
+                    }
+                val states = mutableListOf<ImportProgressState>()
+                val completed =
+                    UnifiedPlaylistImporter
+                        .executeImport(
+                            manager = manager,
+                            title = "Eta Pause Playlist",
+                            tracks = tracks,
+                            destination = PlaylistImportManager.Destination.NewLocal,
+                            provider = ImportSourceType.SPOTIFY,
+                            source = "Spotify",
+                            onStateUpdate = { states += it },
+                            nowMs = { fakeNow.getAndAdd(1_000L) },
+                            delayMs = { ms ->
+                                autoResumeWaits += ms
+                                blocked.set(false)
+                                fakeNow.addAndGet(ms)
+                            },
+                        ).getOrThrow()
+
+                assertEquals(39, completed.resolvedTracks)
+                assertEquals(39, completed.importedTracks)
+                assertTrue(completed.pendingTracks.isEmpty())
+                assertTrue(autoResumeWaits.any { it >= 30_000L })
+                val lastCoolingIndex = states.indexOfLast { it is ImportProgressState.CoolingDown }
+                assertTrue(lastCoolingIndex >= 0)
+                val postPauseResolving =
+                    states
+                        .drop(lastCoolingIndex + 1)
+                        .filterIsInstance<ImportProgressState.ResolvingTracks>()
+                assertTrue(postPauseResolving.isNotEmpty())
+                assertNull(postPauseResolving.first().estimatedRemainingSeconds)
+                val firstWithEta = postPauseResolving.firstOrNull { it.estimatedRemainingSeconds != null }
+                assertNotNull(firstWithEta)
+                val eta = firstWithEta!!.estimatedRemainingSeconds!!
+                val remaining = (firstWithEta.total - firstWithEta.resolved).coerceAtLeast(0)
+                val etaWithoutPauses = remaining.coerceAtLeast(1)
+                assertTrue(
+                    "ETA after pause ($eta) must include the real pause time and beat $etaWithoutPauses",
+                    eta > etaWithoutPauses,
+                )
+            } finally {
+                controller.reset()
+                PendingImportStore.clearAll()
+                PlaylistImportManager.clearSessionMatchCache()
+                Settings.replaceSharedForTest(null)
+                tube.close()
+                client.close()
+                database.close()
+                Files.deleteIfExists(path)
+            }
+        }
 
     private fun songSearchResponse(rows: List<String>): String =
         """{"contents":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{"contents":[${rows.joinToString(",")}]}}]}}}"""

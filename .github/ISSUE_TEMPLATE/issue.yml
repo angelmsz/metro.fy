@@ -38,7 +38,7 @@ body:
     attributes:
       label: Metro.fy app version
       description: Enter the full version shown in Metro.fy under Settings > About.
-      placeholder: "14.2.0"
+      placeholder: "14.3.0"
     validations:
       required: true
   - type: input

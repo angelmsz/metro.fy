@@ -71,6 +71,7 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
 import com.metrolist.android.ui.component.SwipeGestureHandler
 import com.metrolist.android.ui.components.CollectionCoverEditor
+import com.metrolist.android.ui.download.rememberCollectionDownloadController
 import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.android.ui.menu.CollectionExportDialog
 import com.metrolist.android.ui.menu.PlaylistMenu
@@ -172,7 +173,7 @@ import com.metrolist.shared.ui.components.topPlaylistOrderControlsText
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.localizedErrorMessage
-import com.metrolist.shared.ui.metrofy.SpotifyColors
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.screens.PlaylistContent
 import com.metrolist.shared.ui.screens.collectionFilterBarText
@@ -362,6 +363,14 @@ fun AutoPlaylistScreen(
             .map { it.toSet() }
             .distinctUntilChanged()
     }.collectAsState(initial = emptySet())
+    val likedDownloadController =
+        rememberCollectionDownloadController(
+            songs = songs,
+            downloadedSongIds = downloadedSongIds,
+            trackedPlaylistId = PlaylistEntity.LIKED_PLAYLIST_ID,
+            loadAllSongs = { songs },
+            resolveRemovalIds = { songs.mapTo(mutableSetOf()) { it.id } intersect downloadedSongIds },
+        )
 
     LaunchedEffect(currentType) {
         if (currentType == "liked") {
@@ -804,9 +813,9 @@ fun AutoPlaylistScreen(
     val spotifyUi = Settings.shared.spotifyUiEnabled
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val isTopBarCollapsed by remember(scrollBehavior) { derivedStateOf { scrollBehavior.state.overlappedFraction > 0.5f } }
-    val showSpotifyScrim = spotifyUi && !isTopBarCollapsed
-    val spotifyScrimModifier =
-        if (showSpotifyScrim) {
+    val showMetrofyScrim = spotifyUi && !isTopBarCollapsed
+    val metrofyScrimModifier =
+        if (showMetrofyScrim) {
             Modifier.drawBehind { drawCircle(color = Color.Black.copy(alpha = 0.35f), radius = 18.dp.toPx()) }
         } else {
             Modifier
@@ -814,38 +823,38 @@ fun AutoPlaylistScreen(
 
     Scaffold(
         modifier = if (spotifyUi) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
-        containerColor = if (spotifyUi) SpotifyColors.Background else MaterialTheme.colorScheme.background,
+        containerColor = if (spotifyUi) MetrofyColors.Background else MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             if (selection.active) {
                 selectionBar()
             } else {
-                val collapsedColor = if (spotifyUi) SpotifyColors.Background else MaterialTheme.colorScheme.surface
+                val collapsedColor = if (spotifyUi) MetrofyColors.Background else MaterialTheme.colorScheme.surface
                 TopAppBar(
                     title = {},
                     navigationIcon = {
                         IconButton(
                             onClick = onBackClick,
-                            modifier = Modifier.tvFocusHighlight(CircleShape).then(spotifyScrimModifier),
+                            modifier = Modifier.tvFocusHighlight(CircleShape).then(metrofyScrimModifier),
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
                                 imageVector = if (spotifyUi) MetrofyIcons.BackArrow else MetrolistIcons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(Res.string.back),
-                                tint = if (spotifyUi) SpotifyColors.TextPrimary else LocalContentColor.current,
+                                tint = if (spotifyUi) MetrofyColors.TextPrimary else LocalContentColor.current,
                             )
                         }
                     },
                     actions = {
                         IconButton(
                             onClick = { editingCover = currentType },
-                            modifier = Modifier.tvFocusHighlight(CircleShape).then(spotifyScrimModifier),
+                            modifier = Modifier.tvFocusHighlight(CircleShape).then(metrofyScrimModifier),
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
                                 imageVector = if (spotifyUi) MetrofyIcons.EditPencil else MetrolistIcons.Outlined.Edit,
                                 contentDescription = stringResource(Res.string.edit_playlist_cover),
-                                tint = if (spotifyUi) SpotifyColors.TextPrimary else LocalContentColor.current,
+                                tint = if (spotifyUi) MetrofyColors.TextPrimary else LocalContentColor.current,
                             )
                         }
                         val action =
@@ -876,13 +885,13 @@ fun AutoPlaylistScreen(
                         if (currentType != "liked") {
                             IconButton(
                                 onClick = { showCollectionMenu = true },
-                                modifier = Modifier.tvFocusHighlight(CircleShape).then(spotifyScrimModifier),
+                                modifier = Modifier.tvFocusHighlight(CircleShape).then(metrofyScrimModifier),
                                 shapes = IconButtonDefaults.shapes(),
                             ) {
                                 Icon(
                                     imageVector = if (spotifyUi) MetrofyIcons.MoreVert else MetrolistIcons.Default.MoreVert,
                                     contentDescription = stringResource(Res.string.more_actions),
-                                    tint = if (spotifyUi) SpotifyColors.TextPrimary else LocalContentColor.current,
+                                    tint = if (spotifyUi) MetrofyColors.TextPrimary else LocalContentColor.current,
                                 )
                             }
                         }
@@ -892,7 +901,7 @@ fun AutoPlaylistScreen(
                                     Modifier
                                         .tvFocusHighlight(CircleShape)
                                         .navigationPopupSource()
-                                        .then(spotifyScrimModifier),
+                                        .then(metrofyScrimModifier),
                                 onClick = action,
                                 shapes = IconButtonDefaults.shapes(),
                             ) {
@@ -917,7 +926,7 @@ fun AutoPlaylistScreen(
                                                 "uploaded" -> stringResource(Res.string.upload)
                                                 else -> stringResource(Res.string.more_actions)
                                             },
-                                        tint = if (spotifyUi) SpotifyColors.TextPrimary else LocalContentColor.current,
+                                        tint = if (spotifyUi) MetrofyColors.TextPrimary else LocalContentColor.current,
                                     )
                                 }
                             }
@@ -982,6 +991,8 @@ fun AutoPlaylistScreen(
                     songs = displayedSongs,
                     artworkSongs = songs,
                     downloadedSongIds = downloadedSongIds,
+                    collectionDownloadState = likedDownloadController.state.takeIf { currentType == "liked" },
+                    onCollectionDownloadClick = likedDownloadController.onClick.takeIf { currentType == "liked" },
                     text = playlistContentText(useTrackCount = currentType in setOf("podcasts", "SE")),
                     onPlayAll = { playDisplayed(shuffle = false) },
                     onShuffle = { playDisplayed(shuffle = true) },
@@ -1472,6 +1483,10 @@ fun AutoPlaylistScreen(
                 ) { Text(stringResource(Res.string.cancel)) }
             },
         )
+    }
+
+    if (currentType == "liked") {
+        likedDownloadController.dialogs()
     }
 }
 

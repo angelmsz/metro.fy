@@ -16,11 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.playback.PlayerConnection
+import com.metrolist.android.playback.SongDownloadManager
+import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.android.utils.shareText
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.blocked_artists_count
 import com.metrolist.shared.generated.resources.disliked_song
+import com.metrolist.shared.generated.resources.download_cancelled
 import com.metrolist.shared.generated.resources.refetch
 import com.metrolist.shared.generated.resources.refetch_desc
 import com.metrolist.shared.generated.resources.removed_dislike
@@ -34,6 +37,7 @@ import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.components.LocalDownloadedSongIds
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.isDislikedAsState
 import com.metrolist.shared.ui.components.rememberModalSheetState
@@ -44,6 +48,9 @@ import com.metrolist.shared.ui.menu.MediaDownloadState
 import com.metrolist.shared.ui.menu.MediaMenuSheetContent
 import com.metrolist.shared.ui.menu.rememberDeleteUploadAction
 import com.metrolist.shared.ui.menu.songMediaMenuModel
+import com.metrolist.shared.ui.metrofy.LocalTrackDownloadStates
+import com.metrolist.shared.ui.metrofy.TrackDownloadStatus
+import com.metrolist.shared.ui.metrofy.resolveTrackDownloadState
 import com.metrolist.shared.utils.ShareUrls
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,6 +59,7 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -84,15 +92,20 @@ fun SongMenu(
     val removedDislikeText = stringResource(Res.string.removed_dislike)
     val context = LocalContext.current
     val shareSongText = stringResource(Res.string.share_song)
+    val downloadCancelledText = stringResource(Res.string.download_cancelled)
     val database: MusicDatabase = koinInject()
     val playerConnection: PlayerConnection = koinInject()
+    val downloadManager: SongDownloadManager = koinInject()
     val downloadAction = rememberMediaDownloadAction(song, onDismiss, onDownload)
+    val requireDownloadNotifications = rememberDownloadPermissionGate()
     val speedDialToggle = rememberSpeedDialToggle(song)
     val addToPlaylist = LocalPlaylistAdder.current
     var showEditDialog by remember { mutableStateOf(false) }
     var showDetails by remember(song.id) { mutableStateOf(false) }
+    var awaitingDownloadPermission by remember(song.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val menuSheetState = rememberModalSheetState(confirmValueChange = { it != SheetValue.Hidden || !downloadAction.isConfirming() })
+    val keepingSheetOpen = downloadAction.isConfirming() || awaitingDownloadPermission
+    val menuSheetState = rememberModalSheetState(confirmValueChange = { it != SheetValue.Hidden || !keepingSheetOpen })
     val isTv = LocalIsTv.current
     val isMouseInput = LocalContextMenuAnchor.current.isMouseInput
     val showSongDetails: () -> Unit = {
@@ -106,20 +119,47 @@ fun SongMenu(
         }
     }
 
+    val trackDownloadState =
+        resolveTrackDownloadState(
+            song.id,
+            LocalDownloadedSongIds.current,
+            LocalTrackDownloadStates.current,
+        )
+    val downloadProgress = ((trackDownloadState.progress ?: 0f) * 100f).roundToInt()
+    val downloadState =
+        when {
+            downloadAction.isDownloaded || trackDownloadState.status == TrackDownloadStatus.DOWNLOADED -> {
+                MediaDownloadState.DOWNLOADED
+            }
+
+            trackDownloadState.status == TrackDownloadStatus.QUEUED ||
+                trackDownloadState.status == TrackDownloadStatus.DOWNLOADING -> {
+                MediaDownloadState.DOWNLOADING
+            }
+
+            trackDownloadState.status == TrackDownloadStatus.PAUSED -> {
+                MediaDownloadState.PAUSED
+            }
+
+            trackDownloadState.status == TrackDownloadStatus.FAILED -> {
+                MediaDownloadState.FAILED
+            }
+
+            else -> {
+                MediaDownloadState.NOT_DOWNLOADED
+            }
+        }
+
     val model =
         songMediaMenuModel(
             song = song,
             deleteUploadAction = rememberDeleteUploadAction(song, database, onDismiss),
-            onDismiss = { if (!downloadAction.isConfirming()) onDismiss() },
+            onDismiss = { if (!keepingSheetOpen) onDismiss() },
             isLiked = isLiked,
             isDisliked = SongLikeState.isDislikedAsState(song.id),
             isPinned = speedDialToggle.isPinned,
-            downloadState =
-                if (downloadAction.isDownloaded) {
-                    MediaDownloadState.DOWNLOADED
-                } else {
-                    MediaDownloadState.NOT_DOWNLOADED
-                },
+            downloadState = downloadState,
+            downloadProgress = downloadProgress,
             onPlay = onPlay,
             onLike = onLike,
             onDislike = {
@@ -155,7 +195,42 @@ fun SongMenu(
             onAddToQueue = onAddToQueue,
             onTogglePin = speedDialToggle.toggle,
             pinMoves = speedDialToggle.moves,
-            onDownload = downloadAction.invoke,
+            onDownload = {
+                when (downloadState) {
+                    MediaDownloadState.DOWNLOADING -> {
+                        downloadManager.cancel(song)
+                        Toast.makeText(context, downloadCancelledText, Toast.LENGTH_SHORT).show()
+                    }
+
+                    MediaDownloadState.PAUSED -> {
+                        awaitingDownloadPermission = true
+                        var requestingPermission = true
+                        requireDownloadNotifications {
+                            downloadManager.resume(song.id)
+                            awaitingDownloadPermission = false
+                            if (!requestingPermission) onDismiss()
+                        }
+                        requestingPermission = false
+                    }
+
+                    MediaDownloadState.FAILED -> {
+                        awaitingDownloadPermission = true
+                        var requestingPermission = true
+                        requireDownloadNotifications {
+                            downloadManager.retryFailed(song.id)
+                            awaitingDownloadPermission = false
+                            if (!requestingPermission) onDismiss()
+                        }
+                        requestingPermission = false
+                    }
+
+                    MediaDownloadState.DOWNLOADED,
+                    MediaDownloadState.NOT_DOWNLOADED,
+                    -> {
+                        downloadAction.invoke()
+                    }
+                }
+            },
             onBlockArtist =
                 song.artists.firstOrNull { it.id != null }?.let { artist ->
                     {
@@ -219,7 +294,7 @@ fun SongMenu(
             expanded = !showDetails,
             onDismissRequest = onDismiss,
             sheetState = menuSheetState,
-            canDismiss = { !downloadAction.isConfirming() },
+            canDismiss = { !keepingSheetOpen },
         ) {
             MediaMenuSheetContent(model)
         }

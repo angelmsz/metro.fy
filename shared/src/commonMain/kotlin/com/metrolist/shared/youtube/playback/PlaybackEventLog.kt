@@ -94,7 +94,7 @@ object PlaybackEventLog {
                     when {
                         error == null -> message
                         describePlaybackError -> mergeMessage(message, error)
-                        else -> "$message (${error::class.simpleName ?: "failure"})"
+                        else -> "$message (${formatConciseErrorSummary(error)})"
                     },
                 )
             val diagnosticDetails =
@@ -168,6 +168,29 @@ object PlaybackEventLog {
             message = "[$tag] $message${failureDetails.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()}",
             describePlaybackError = false,
         )
+    }
+
+    private fun formatConciseErrorSummary(error: Throwable): String {
+        val type = error::class.simpleName ?: "failure"
+        val status = error.findPlaybackHttpStatusCode()
+        val conciseMessage =
+            error.message
+                ?.let(::redactDiagnosticText)
+                ?.lineSequence()
+                ?.firstOrNull()
+                ?.trim()
+                ?.take(220)
+                .orEmpty()
+        val parts =
+            buildList {
+                if (status != null && !conciseMessage.contains("HTTP $status")) {
+                    add("HTTP $status")
+                }
+                if (conciseMessage.isNotEmpty()) {
+                    add(conciseMessage)
+                }
+            }
+        return if (parts.isEmpty()) type else "$type: ${parts.joinToString(", ")}"
     }
 
     private fun safeFailureDetails(error: Throwable): String {

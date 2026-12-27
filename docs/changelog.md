@@ -1,3 +1,32 @@
+---v14.3.0
+# Downloads and bigger imports
+Download whole albums and playlists with one button, and bring over Spotify playlists with thousands of songs.
+
+## Highlights
+- A download button on albums, playlists and liked songs. The ring shows progress, a second tap cancels, and a green arrow means it's ready to play offline
+- Big Spotify playlists finish in one go and show how long is left. We tested one with 2058 songs
+- Not sure about a match? Tap Listen to hear a few seconds from the middle of the song before you choose
+
+## New features
+- Metro.fy offers to import your Spotify playlists the first time you open it, and again from an empty Library
+- Leave uncertain matches for later and pick them up from Settings > Backup & import
+- Resuming an import continues from the copy that got furthest
+- Each song shows whether it's downloaded
+- Share button on album pages
+- New queue, sleep timer and settings screens
+- Repeat has three modes: off, all and one
+- The import summary is easier to read, and the crash screen is now in Spanish too
+
+## Fixes
+- Scrolling in Settings no longer closes the app
+
+## Install
+Download `Metro.fy.apk` below and open it on your phone. If you already have Metro.fy, it updates in place and keeps your library. You need Android 7 or later. Android asks for permission because the app isn't from Google Play.
+
+Found a problem? [Open an issue](https://github.com/angelmsz/metro.fy/issues). English and Spanish are both fine.
+
+Metro.fy is not affiliated with Metrolist, YouTube, Google or Spotify. Thanks to [everyone who built Metrolist](https://github.com/MetrolistGroup/Metrolist/graphs/contributors).
+
 ---v14.2.0
 # The first Metro.fy
 A free, open source YouTube Music client for Android that brings your playlists with it. Built on Metrolist 14.2.0.

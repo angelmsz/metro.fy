@@ -12,7 +12,7 @@ import com.metrolist.shared.playlistimport.ImportPriority
 import com.metrolist.shared.playlistimport.ImportRateLimitController
 import com.metrolist.shared.playlistimport.ImportSourceType
 import com.metrolist.shared.playlistimport.PlaylistImportManager
-import com.metrolist.shared.recommendations.SpotifyRecommendationEngine
+import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.spotifyimport.SpotifyImportManager
 import com.metrolist.shared.state.GlobalYouTubeRepository
@@ -166,7 +166,7 @@ object SpotifyAutoSyncManager {
                         }
 
                         if (totalAddedTracks > 0) {
-                            SpotifyRecommendationEngine.default.invalidate()
+                            MetrofyRecommendationEngine.default.invalidate()
                         }
                         if (rateLimitPaused) {
                             Timber.tag(TAG).w("Pausing Spotify auto-sync after a rate limit or block pause")

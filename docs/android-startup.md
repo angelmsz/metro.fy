@@ -6,6 +6,8 @@
 
 Backup restore finishes before infrastructure and database readers initialize. Keep legacy migration recovery and SQLite identity checks synchronous until a replacement preserves service binding. A detected legacy installation clears the onboarding-complete flag before playback services or database readers start, so replacing a library after setup still opens migration and recovery.
 
+New Android installations include a music import step after the notification permission that opens the existing playlist import flow directly on Spotify, while legacy migrations skip it unless the user starts fresh. Continuing to Home preserves the incoming `Intent` so deep links still open their destination after onboarding.
+
 `App.infrastructureReady` permits platform/session objects after DI, locale, migration checks and notification channels. `App.startup.await()` also waits for liked songs, saved accounts and database-dependent setup. Controllers, browsing, downloads, widgets and activity content must wait for completion.
 
 Widget updates and post-restore refreshes stop when Android provides no app-widget service. Progress demand clears and playlist observation stops too. Playlist widgets wait for onboarding completion before observing the library. Widget broadcasts share one async completion handler. It finishes once after success, failure or cancellation, cancels unfinished work after eight seconds and tolerates a result Android has already finished.

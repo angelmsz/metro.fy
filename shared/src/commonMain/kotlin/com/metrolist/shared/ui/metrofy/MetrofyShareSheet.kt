@@ -92,7 +92,7 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-private enum class SpotifyShareTab {
+private enum class MetrofyShareTab {
     Song,
     Lyrics,
 }
@@ -107,7 +107,7 @@ private const val DEFAULT_SHARE_LYRIC_LINES = 4
 private const val SHARE_LYRIC_WINDOW_LINES = 7
 
 @Composable
-fun SpotifyShareSheet(
+fun MetrofyShareSheet(
     song: SongItem,
     onDismiss: () -> Unit,
     onCopyLink: () -> Boolean,
@@ -147,18 +147,18 @@ fun SpotifyShareSheet(
             songShareText
         }
 
-    var selectedTab by remember(song.id) { mutableStateOf(SpotifyShareTab.Song) }
-    val activeTab = if (hasLyrics) selectedTab else SpotifyShareTab.Song
+    var selectedTab by remember(song.id) { mutableStateOf(MetrofyShareTab.Song) }
+    val activeTab = if (hasLyrics) selectedTab else MetrofyShareTab.Song
 
     val seedColor = rememberArtworkSeedColor(song.previewThumbnailUrl)
-    val baseColor = seedColor ?: SpotifyColors.Elevated
+    val baseColor = seedColor ?: MetrofyColors.Elevated
     val palette =
         remember(baseColor) {
             listOf(
                 baseColor,
                 lerp(baseColor, Color.Black, 0.35f),
                 lerp(baseColor, Color.White, 0.22f),
-                SpotifyColors.Background,
+                MetrofyColors.Background,
             )
         }
     var selectedColorIndex by remember(song.id) { mutableIntStateOf(0) }
@@ -176,7 +176,7 @@ fun SpotifyShareSheet(
     val copyLabel = stringResource(Res.string.menu_copy_link)
     val shareLabel =
         stringResource(
-            if (activeTab == SpotifyShareTab.Lyrics) Res.string.share_lyrics else Res.string.share,
+            if (activeTab == MetrofyShareTab.Lyrics) Res.string.share_lyrics else Res.string.share,
         )
     val songTabLabel = stringResource(Res.string.song)
     val lyricsTabLabel = stringResource(Res.string.lyrics)
@@ -189,8 +189,8 @@ fun SpotifyShareSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        containerColor = SpotifyColors.SheetBackground,
-        contentColor = SpotifyColors.TextPrimary,
+        containerColor = MetrofyColors.SheetBackground,
+        contentColor = MetrofyColors.TextPrimary,
         dragHandle = {
             Box(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
@@ -201,7 +201,7 @@ fun SpotifyShareSheet(
                         Modifier
                             .size(width = 36.dp, height = 4.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(SpotifyColors.SheetHandle),
+                            .background(MetrofyColors.SheetHandle),
                 )
             }
         },
@@ -219,7 +219,7 @@ fun SpotifyShareSheet(
                 Box(
                     modifier = Modifier.fillMaxWidth(0.66f).widthIn(max = 264.dp).aspectRatio(0.66f),
                 ) {
-                    SpotifyShareCard(
+                    MetrofyShareCard(
                         song = song,
                         title = title,
                         artist = artist,
@@ -229,7 +229,7 @@ fun SpotifyShareSheet(
                         onLyricLineClick = { index ->
                             lyricSelection = toggleLyricSelection(index, selectedLyricRange, lyricLines.size)
                         },
-                        showLyrics = activeTab == SpotifyShareTab.Lyrics,
+                        showLyrics = activeTab == MetrofyShareTab.Lyrics,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -241,20 +241,20 @@ fun SpotifyShareSheet(
                                 .fillMaxWidth(0.72f)
                                 .widthIn(max = 280.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(SpotifyColors.Elevated)
+                                .background(MetrofyColors.Elevated)
                                 .padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        SpotifyShareTabButton(
+                        MetrofyShareTabButton(
                             label = songTabLabel,
-                            selected = activeTab == SpotifyShareTab.Song,
-                            onClick = { selectedTab = SpotifyShareTab.Song },
+                            selected = activeTab == MetrofyShareTab.Song,
+                            onClick = { selectedTab = MetrofyShareTab.Song },
                             modifier = Modifier.weight(1f),
                         )
-                        SpotifyShareTabButton(
+                        MetrofyShareTabButton(
                             label = lyricsTabLabel,
-                            selected = activeTab == SpotifyShareTab.Lyrics,
-                            onClick = { selectedTab = SpotifyShareTab.Lyrics },
+                            selected = activeTab == MetrofyShareTab.Lyrics,
+                            onClick = { selectedTab = MetrofyShareTab.Lyrics },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -268,7 +268,7 @@ fun SpotifyShareSheet(
                     palette.forEachIndexed { index, color ->
                         val hex = color.toHexRgb()
                         val description = stringResource(Res.string.lyrics_share_color, colorLabel, hex)
-                        SpotifyShareColorSwatch(
+                        MetrofyShareColorSwatch(
                             color = color,
                             selected = index == selectedColorIndex.coerceIn(palette.indices),
                             contentDescription = description,
@@ -280,7 +280,7 @@ fun SpotifyShareSheet(
                 HorizontalDivider(
                     modifier = Modifier.fillMaxWidth(),
                     thickness = 1.dp,
-                    color = SpotifyColors.Elevated,
+                    color = MetrofyColors.Elevated,
                 )
                 Spacer(Modifier.height(18.dp))
                 Row(
@@ -288,7 +288,7 @@ fun SpotifyShareSheet(
                     horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    SpotifyShareActionButton(
+                    MetrofyShareActionButton(
                         icon = if (copyNotice?.success == true) MetrofyIcons.CheckMark else MetrolistIcons.Outlined.Link,
                         label = copyLabel,
                         onClick = {
@@ -297,11 +297,11 @@ fun SpotifyShareSheet(
                             copyNotice = CopyNotice(success = success, token = noticeToken)
                         },
                     )
-                    SpotifyShareActionButton(
+                    MetrofyShareActionButton(
                         icon = MetrofyIcons.Share,
                         label = shareLabel,
                         onClick = {
-                            onShareText(if (activeTab == SpotifyShareTab.Lyrics) lyricsShareText else songShareText)
+                            onShareText(if (activeTab == MetrofyShareTab.Lyrics) lyricsShareText else songShareText)
                             onDismiss()
                         },
                     )
@@ -310,7 +310,7 @@ fun SpotifyShareSheet(
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = if (notice.success) copiedLabel else copyFailedLabel,
-                        color = if (notice.success) SpotifyColors.Accent else SpotifyColors.Negative,
+                        color = if (notice.success) MetrofyColors.Accent else MetrofyColors.Negative,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
@@ -326,7 +326,7 @@ fun SpotifyShareSheet(
                 Icon(
                     imageVector = MetrofyIcons.Close,
                     contentDescription = closeLabel,
-                    tint = SpotifyColors.TextSecondary,
+                    tint = MetrofyColors.TextSecondary,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -335,7 +335,7 @@ fun SpotifyShareSheet(
 }
 
 @Composable
-private fun SpotifyShareCard(
+private fun MetrofyShareCard(
     song: SongItem,
     title: String,
     artist: String,
@@ -373,7 +373,7 @@ private fun SpotifyShareCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        SpotifyArtwork(
+                        MetrofyArtwork(
                             url = song.previewThumbnailUrl,
                             modifier = Modifier.size(44.dp),
                             shape = RoundedCornerShape(6.dp),
@@ -407,7 +407,7 @@ private fun SpotifyShareCard(
                         verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
                         lyricWindow.forEach { index ->
-                            SpotifyShareLyricLine(
+                            MetrofyShareLyricLine(
                                 text = lyricLines[index],
                                 selected = selectedLyricRange?.contains(index) == true,
                                 onClick = { onLyricLineClick(index) },
@@ -415,11 +415,11 @@ private fun SpotifyShareCard(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    SpotifyShareBrand()
+                    MetrofyShareBrand()
                 }
             } else {
                 Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-                    SpotifyArtwork(
+                    MetrofyArtwork(
                         url = song.previewThumbnailUrl,
                         modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                         shape = RoundedCornerShape(6.dp),
@@ -441,7 +441,7 @@ private fun SpotifyShareCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         if (song.isExplicit) {
-                            SpotifyExplicitBadge()
+                            MetrofyExplicitBadge()
                         }
                         Text(
                             text = artist,
@@ -453,7 +453,7 @@ private fun SpotifyShareCard(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    SpotifyShareBrand()
+                    MetrofyShareBrand()
                 }
             }
         }
@@ -461,7 +461,7 @@ private fun SpotifyShareCard(
 }
 
 @Composable
-private fun SpotifyShareBrand() {
+private fun MetrofyShareBrand() {
     val brand = stringResource(Res.string.app_name)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -483,7 +483,7 @@ private fun SpotifyShareBrand() {
 }
 
 @Composable
-private fun SpotifyShareTabButton(
+private fun MetrofyShareTabButton(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -494,7 +494,7 @@ private fun SpotifyShareTabButton(
         modifier = modifier.height(38.dp),
         shape = RoundedCornerShape(50),
         color = if (selected) Color.White else Color.Transparent,
-        contentColor = if (selected) Color.Black else SpotifyColors.TextPrimary,
+        contentColor = if (selected) Color.Black else MetrofyColors.TextPrimary,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -509,7 +509,7 @@ private fun SpotifyShareTabButton(
 }
 
 @Composable
-private fun SpotifyShareColorSwatch(
+private fun MetrofyShareColorSwatch(
     color: Color,
     selected: Boolean,
     contentDescription: String,
@@ -549,7 +549,7 @@ private fun SpotifyShareColorSwatch(
 }
 
 @Composable
-private fun SpotifyShareActionButton(
+private fun MetrofyShareActionButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
@@ -569,19 +569,19 @@ private fun SpotifyShareActionButton(
                 Modifier
                     .size(52.dp)
                     .clip(CircleShape)
-                    .background(SpotifyColors.Elevated),
+                    .background(MetrofyColors.Elevated),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = SpotifyColors.TextPrimary,
+                tint = MetrofyColors.TextPrimary,
                 modifier = Modifier.size(24.dp),
             )
         }
         Text(
             text = label,
-            color = SpotifyColors.TextPrimary,
+            color = MetrofyColors.TextPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             lineHeight = 15.sp,
@@ -593,7 +593,7 @@ private fun SpotifyShareActionButton(
 }
 
 @Composable
-private fun SpotifyShareLyricLine(
+private fun MetrofyShareLyricLine(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -687,6 +687,6 @@ private fun toggleLyricSelection(
     }
 }
 
-val LocalSpotifyShareSong = staticCompositionLocalOf<(() -> Unit)?> { null }
+val LocalMetrofyShareSong = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 private fun Color.toHexRgb(): String = (toArgb() and 0xFFFFFF).toString(16).uppercase().padStart(6, '0')

@@ -80,19 +80,19 @@ import com.metrolist.shared.settings.ArtistNameAliases
 import com.metrolist.shared.ui.components.DropdownMenu
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrofyIcons
-import com.metrolist.shared.ui.metrofy.SpotifyArtwork
-import com.metrolist.shared.ui.metrofy.SpotifyColors
-import com.metrolist.shared.ui.metrofy.SpotifyIconButton
-import com.metrolist.shared.ui.metrofy.SpotifyLikedSongsCover
-import com.metrolist.shared.ui.metrofy.SpotifySectionHeader
-import com.metrolist.shared.ui.metrofy.rememberSpotifyHeaderColors
+import com.metrolist.shared.ui.metrofy.MetrofyArtwork
+import com.metrolist.shared.ui.metrofy.MetrofyColors
+import com.metrolist.shared.ui.metrofy.MetrofyIconButton
+import com.metrolist.shared.ui.metrofy.MetrofyLikedSongsCover
+import com.metrolist.shared.ui.metrofy.MetrofySectionHeader
+import com.metrolist.shared.ui.metrofy.rememberMetrofyHeaderColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-private val SpotifyPillBorder = Color(0xFF727272)
+private val MetrofyPillBorder = Color(0xFF727272)
 
 private val PROFILE_EXCLUDED_PLAYLIST_IDS =
     listOf(
@@ -102,7 +102,7 @@ private val PROFILE_EXCLUDED_PLAYLIST_IDS =
         PlaylistEntity.MONTHLY_MOST_PLAYLIST_ID,
     )
 
-internal data class SpotifyProfilePlaylist(
+internal data class MetrofyProfilePlaylist(
     val id: String,
     val title: String?,
     val artworkUrl: String?,
@@ -110,7 +110,7 @@ internal data class SpotifyProfilePlaylist(
     val isLikedSongs: Boolean,
 )
 
-internal data class SpotifyProfileArtist(
+internal data class MetrofyProfileArtist(
     val id: String,
     val name: String,
     val thumbnailUrl: String?,
@@ -119,7 +119,7 @@ internal data class SpotifyProfileArtist(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SpotifyProfileScreen(
+internal fun MetrofyProfileScreen(
     authManager: AuthManager,
     database: MusicDatabase,
     onBack: () -> Unit,
@@ -127,8 +127,8 @@ internal fun SpotifyProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenAllPlaylists: () -> Unit,
     onOpenAllArtists: () -> Unit,
-    onOpenPlaylist: (SpotifyProfilePlaylist) -> Unit,
-    onOpenArtist: (SpotifyProfileArtist) -> Unit,
+    onOpenPlaylist: (MetrofyProfilePlaylist) -> Unit,
+    onOpenArtist: (MetrofyProfileArtist) -> Unit,
 ) {
     val isLoggedIn = authManager.isLoggedIn
     val accountName = authManager.accountName
@@ -139,9 +139,9 @@ internal fun SpotifyProfileScreen(
             stringResource(Res.string.profile)
         }
     val avatarUrl = authManager.accountThumbnail.takeIf { isLoggedIn && it.isNotBlank() }
-    val headerColors = rememberSpotifyHeaderColors(avatarUrl)
-    val playlists = rememberSpotifyProfilePlaylists(database)
-    val artists = rememberSpotifyRecentArtists(database, limit = 6)
+    val headerColors = rememberMetrofyHeaderColors(avatarUrl)
+    val playlists = rememberMetrofyProfilePlaylists(database)
+    val artists = rememberMetrofyRecentArtists(database, limit = 6)
     val scrollState = rememberScrollState()
     var showMoreMenu by remember { mutableStateOf(false) }
 
@@ -179,7 +179,7 @@ internal fun SpotifyProfileScreen(
             }
         }
 
-    Box(modifier = Modifier.fillMaxSize().background(SpotifyColors.Background)) {
+    Box(modifier = Modifier.fillMaxSize().background(MetrofyColors.Background)) {
         Column(
             modifier =
                 Modifier
@@ -203,7 +203,7 @@ internal fun SpotifyProfileScreen(
                             .padding(top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SpotifyProfileAvatar(
+                    MetrofyProfileAvatar(
                         url = avatarUrl,
                         size = 112.dp,
                         contentDescription = displayName,
@@ -212,7 +212,7 @@ internal fun SpotifyProfileScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = displayName,
-                            color = SpotifyColors.TextPrimary,
+                            color = MetrofyColors.TextPrimary,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.5).sp,
@@ -222,7 +222,7 @@ internal fun SpotifyProfileScreen(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = statsLine,
-                            color = SpotifyColors.TextPrimary,
+                            color = MetrofyColors.TextPrimary,
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
                             maxLines = 2,
@@ -243,8 +243,8 @@ internal fun SpotifyProfileScreen(
                         modifier = Modifier.height(34.dp),
                         shape = RoundedCornerShape(50),
                         color = Color.Transparent,
-                        contentColor = SpotifyColors.TextPrimary,
-                        border = BorderStroke(1.dp, SpotifyPillBorder),
+                        contentColor = MetrofyColors.TextPrimary,
+                        border = BorderStroke(1.dp, MetrofyPillBorder),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 18.dp),
@@ -258,13 +258,13 @@ internal fun SpotifyProfileScreen(
                             )
                         }
                     }
-                    SpotifyIconButton(
+                    MetrofyIconButton(
                         icon = MetrofyIcons.SettingsGear,
                         contentDescription = stringResource(Res.string.settings),
                         onClick = onOpenSettings,
                     )
                     Box {
-                        SpotifyIconButton(
+                        MetrofyIconButton(
                             icon = MetrofyIcons.MoreVert,
                             contentDescription = stringResource(Res.string.more_options),
                             onClick = { showMoreMenu = true },
@@ -273,24 +273,24 @@ internal fun SpotifyProfileScreen(
                             expanded = showMoreMenu,
                             onDismissRequest = { showMoreMenu = false },
                             shape = RoundedCornerShape(12.dp),
-                            containerColor = SpotifyColors.Elevated,
+                            containerColor = MetrofyColors.Elevated,
                             tonalElevation = 0.dp,
                         ) {
-                            SpotifyProfileMenuItem(
+                            MetrofyProfileMenuItem(
                                 label = stringResource(Res.string.settings),
                                 onClick = {
                                     showMoreMenu = false
                                     onOpenSettings()
                                 },
                             )
-                            SpotifyProfileMenuItem(
+                            MetrofyProfileMenuItem(
                                 label = stringResource(Res.string.see_all),
                                 onClick = {
                                     showMoreMenu = false
                                     onOpenAllPlaylists()
                                 },
                             )
-                            SpotifyProfileMenuItem(
+                            MetrofyProfileMenuItem(
                                 label = stringResource(Res.string.see_all),
                                 onClick = {
                                     showMoreMenu = false
@@ -298,7 +298,7 @@ internal fun SpotifyProfileScreen(
                                 },
                             )
                             if (!isLoggedIn) {
-                                SpotifyProfileMenuItem(
+                                MetrofyProfileMenuItem(
                                     label = stringResource(Res.string.action_login),
                                     onClick = {
                                         showMoreMenu = false
@@ -311,12 +311,12 @@ internal fun SpotifyProfileScreen(
                 }
             }
 
-            SpotifySectionHeader(title = stringResource(Res.string.playlists))
+            MetrofySectionHeader(title = stringResource(Res.string.playlists))
             if (playlists.isEmpty()) {
-                SpotifyProfileEmptyState(stringResource(Res.string.android_auto_no_playlists))
+                MetrofyProfileEmptyState(stringResource(Res.string.android_auto_no_playlists))
             } else {
                 playlists.take(3).forEach { playlist ->
-                    SpotifyProfilePlaylistRow(
+                    MetrofyProfilePlaylistRow(
                         playlist = playlist,
                         onClick = { onOpenPlaylist(playlist) },
                         onOpenAllPlaylists = onOpenAllPlaylists,
@@ -324,25 +324,25 @@ internal fun SpotifyProfileScreen(
                 }
             }
             if (playlists.size > 3) {
-                SpotifyProfileSeeAllButton(
+                MetrofyProfileSeeAllButton(
                     text = stringResource(Res.string.see_all),
                     onClick = onOpenAllPlaylists,
                 )
             }
 
-            SpotifySectionHeader(title = stringResource(Res.string.recently_played))
+            MetrofySectionHeader(title = stringResource(Res.string.recently_played))
             if (artists.isEmpty()) {
-                SpotifyProfileEmptyState(stringResource(Res.string.history_empty))
+                MetrofyProfileEmptyState(stringResource(Res.string.history_empty))
             } else {
                 artists.take(3).forEach { artist ->
-                    SpotifyProfileArtistRow(
+                    MetrofyProfileArtistRow(
                         artist = artist,
                         onClick = { onOpenArtist(artist) },
                     )
                 }
             }
             if (artists.size > 3) {
-                SpotifyProfileSeeAllButton(
+                MetrofyProfileSeeAllButton(
                     text = stringResource(Res.string.see_all),
                     onClick = onOpenAllArtists,
                 )
@@ -361,14 +361,14 @@ internal fun SpotifyProfileScreen(
                         .graphicsLayer { alpha = (scrollState.value / 96f).coerceIn(0f, 1f) }
                         .background(
                             Brush.verticalGradient(
-                                listOf(headerColors.first(), SpotifyColors.Background),
+                                listOf(headerColors.first(), MetrofyColors.Background),
                             ),
                         ),
             )
             Box(
                 modifier = Modifier.fillMaxWidth().statusBarsPadding().height(48.dp),
             ) {
-                SpotifyIconButton(
+                MetrofyIconButton(
                     icon = MetrofyIcons.BackArrow,
                     contentDescription = stringResource(Res.string.back),
                     onClick = onBack,
@@ -376,7 +376,7 @@ internal fun SpotifyProfileScreen(
                 )
                 Text(
                     text = displayName,
-                    color = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.TextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -394,28 +394,28 @@ internal fun SpotifyProfileScreen(
 }
 
 @Composable
-internal fun SpotifyProfileAvatar(
+internal fun MetrofyProfileAvatar(
     url: String?,
     size: Dp,
     contentDescription: String?,
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier.size(size).clip(CircleShape).background(SpotifyColors.Elevated),
+        modifier = modifier.size(size).clip(CircleShape).background(MetrofyColors.Elevated),
         contentAlignment = Alignment.Center,
     ) {
         if (url.isNullOrBlank()) {
             Icon(
                 imageVector = MetrofyIcons.ProfilePerson,
                 contentDescription = contentDescription,
-                tint = SpotifyColors.TextSecondary,
+                tint = MetrofyColors.TextSecondary,
                 modifier = Modifier.size(size * 0.56f),
             )
         } else {
             Icon(
                 imageVector = MetrofyIcons.ProfilePerson,
                 contentDescription = null,
-                tint = SpotifyColors.TextSecondary,
+                tint = MetrofyColors.TextSecondary,
                 modifier = Modifier.size(size * 0.56f),
             )
             AsyncImage(
@@ -429,7 +429,7 @@ internal fun SpotifyProfileAvatar(
 }
 
 @Composable
-private fun SpotifyProfileMenuItem(
+private fun MetrofyProfileMenuItem(
     label: String,
     onClick: () -> Unit,
 ) {
@@ -437,7 +437,7 @@ private fun SpotifyProfileMenuItem(
         text = {
             Text(
                 text = label,
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -449,8 +449,8 @@ private fun SpotifyProfileMenuItem(
 }
 
 @Composable
-private fun SpotifyProfilePlaylistRow(
-    playlist: SpotifyProfilePlaylist,
+private fun MetrofyProfilePlaylistRow(
+    playlist: MetrofyProfilePlaylist,
     onClick: () -> Unit,
     onOpenAllPlaylists: () -> Unit,
 ) {
@@ -472,9 +472,9 @@ private fun SpotifyProfilePlaylistRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (playlist.isLikedSongs) {
-            SpotifyLikedSongsCover(size = 52.dp, cornerRadius = 4.dp)
+            MetrofyLikedSongsCover(size = 52.dp, cornerRadius = 4.dp)
         } else {
-            SpotifyArtwork(
+            MetrofyArtwork(
                 url = playlist.artworkUrl,
                 modifier = Modifier.size(52.dp),
                 shape = RoundedCornerShape(4.dp),
@@ -485,7 +485,7 @@ private fun SpotifyProfilePlaylistRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -495,7 +495,7 @@ private fun SpotifyProfilePlaylistRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -503,21 +503,21 @@ private fun SpotifyProfilePlaylistRow(
             }
         }
         Box {
-            SpotifyIconButton(
+            MetrofyIconButton(
                 icon = MetrofyIcons.MoreVert,
                 contentDescription = stringResource(Res.string.more_options),
                 onClick = { menuExpanded = true },
-                tint = SpotifyColors.TextSecondary,
+                tint = MetrofyColors.TextSecondary,
                 iconSize = 22.dp,
             )
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
                 shape = RoundedCornerShape(12.dp),
-                containerColor = SpotifyColors.Elevated,
+                containerColor = MetrofyColors.Elevated,
                 tonalElevation = 0.dp,
             ) {
-                SpotifyProfileMenuItem(
+                MetrofyProfileMenuItem(
                     label = stringResource(Res.string.see_all),
                     onClick = {
                         menuExpanded = false
@@ -530,8 +530,8 @@ private fun SpotifyProfilePlaylistRow(
 }
 
 @Composable
-private fun SpotifyProfileArtistRow(
-    artist: SpotifyProfileArtist,
+private fun MetrofyProfileArtistRow(
+    artist: MetrofyProfileArtist,
     onClick: () -> Unit,
 ) {
     val subtitle =
@@ -548,7 +548,7 @@ private fun SpotifyProfileArtistRow(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SpotifyProfileAvatar(
+        MetrofyProfileAvatar(
             url = artist.thumbnailUrl,
             size = 52.dp,
             contentDescription = artist.name,
@@ -557,7 +557,7 @@ private fun SpotifyProfileArtistRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = artist.name,
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -567,7 +567,7 @@ private fun SpotifyProfileArtistRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -578,7 +578,7 @@ private fun SpotifyProfileArtistRow(
 }
 
 @Composable
-private fun SpotifyProfileSeeAllButton(
+private fun MetrofyProfileSeeAllButton(
     text: String,
     onClick: () -> Unit,
 ) {
@@ -591,8 +591,8 @@ private fun SpotifyProfileSeeAllButton(
             modifier = Modifier.height(34.dp),
             shape = RoundedCornerShape(50),
             color = Color.Transparent,
-            contentColor = SpotifyColors.TextPrimary,
-            border = BorderStroke(1.dp, SpotifyPillBorder),
+            contentColor = MetrofyColors.TextPrimary,
+            border = BorderStroke(1.dp, MetrofyPillBorder),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -610,17 +610,17 @@ private fun SpotifyProfileSeeAllButton(
 }
 
 @Composable
-private fun SpotifyProfileEmptyState(text: String) {
+private fun MetrofyProfileEmptyState(text: String) {
     Text(
         text = text,
-        color = SpotifyColors.TextSecondary,
+        color = MetrofyColors.TextSecondary,
         fontSize = 14.sp,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
     )
 }
 
 @Composable
-private fun rememberSpotifyProfilePlaylists(database: MusicDatabase): List<SpotifyProfilePlaylist> {
+private fun rememberMetrofyProfilePlaylists(database: MusicDatabase): List<MetrofyProfilePlaylist> {
     val roomPlaylists by
         remember(database) {
             database.dao().allPlaylists()
@@ -681,7 +681,7 @@ private fun rememberSpotifyProfilePlaylists(database: MusicDatabase): List<Spoti
         buildList {
             if (likedSongsCount > 0) {
                 add(
-                    SpotifyProfilePlaylist(
+                    MetrofyProfilePlaylist(
                         id = PlaylistEntity.LIKED_PLAYLIST_ID,
                         title = null,
                         artworkUrl = null,
@@ -697,7 +697,7 @@ private fun rememberSpotifyProfilePlaylists(database: MusicDatabase): List<Spoti
                         ?: entity.thumbnailUrl?.takeIf(String::isNotBlank)
                         ?: previewUrls.firstOrNull()
                 add(
-                    SpotifyProfilePlaylist(
+                    MetrofyProfilePlaylist(
                         id = entity.id,
                         title = entity.name,
                         artworkUrl = artworkUrl,
@@ -711,17 +711,17 @@ private fun rememberSpotifyProfilePlaylists(database: MusicDatabase): List<Spoti
 }
 
 @Composable
-private fun rememberSpotifyRecentArtists(
+private fun rememberMetrofyRecentArtists(
     database: MusicDatabase,
     limit: Int,
-): List<SpotifyProfileArtist> {
+): List<MetrofyProfileArtist> {
     val events by
         remember(database) {
             database.dao().recentEvents(limit = 300)
         }.collectAsState(initial = emptyList())
     return remember(events, limit) {
         val playCounts = linkedMapOf<String, Int>()
-        val artists = linkedMapOf<String, SpotifyProfileArtist>()
+        val artists = linkedMapOf<String, MetrofyProfileArtist>()
         for (event in events) {
             val song = event.songs.lastOrNull() ?: continue
             val fallbackThumbnail = song.thumbnailUrl?.takeIf(String::isNotBlank)
@@ -731,7 +731,7 @@ private fun rememberSpotifyRecentArtists(
                 playCounts[artist.id] = playCount
                 if (artist.id !in artists && artists.size < limit) {
                     artists[artist.id] =
-                        SpotifyProfileArtist(
+                        MetrofyProfileArtist(
                             id = artist.id,
                             name = ArtistNameAliases.resolve(artist.id, artist.name),
                             thumbnailUrl = artist.thumbnailUrl?.takeIf(String::isNotBlank) ?: fallbackThumbnail,

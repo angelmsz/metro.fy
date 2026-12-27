@@ -78,6 +78,7 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
 import com.metrolist.android.ui.component.AdaptiveModalBottomSheet
 import com.metrolist.android.ui.component.SwipeGestureHandler
+import com.metrolist.android.ui.download.rememberCollectionDownloadController
 import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.android.ui.menu.CollectionExportDialog
 import com.metrolist.android.ui.menu.PlaylistMenu
@@ -167,7 +168,7 @@ import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.components.withoutAiLabeled
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.metrofy.SpotifyColors
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.screens.PlaylistContent
 import com.metrolist.shared.ui.screens.playlistContentText
@@ -711,8 +712,27 @@ fun PlaylistScreen(
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val isTopBarCollapsed by remember(scrollBehavior) { derivedStateOf { scrollBehavior.state.overlappedFraction > 0.5f } }
     val spotifyUi = Settings.shared.spotifyUiEnabled
-    val showSpotifyScrim = spotifyUi && !isTopBarCollapsed
+    val showMetrofyScrim = spotifyUi && !isTopBarCollapsed
     val miniPlayerInset = LocalMiniPlayerBottomInset.current
+    val isDownloadablePlaylist =
+        playlistInfo != null && playlistId !in setOf("downloaded", "cached", "LP_DOWNLOADED")
+    val downloadController =
+        rememberCollectionDownloadController(
+            songs = durationSongs,
+            downloadedSongIds = downloadedSongIds,
+            trackedPlaylistId = playlistInfo?.id,
+            loadAllSongs = viewModel::allSongs,
+            resolveRemovalIds = {
+                val id = playlistInfo?.id
+                val ids =
+                    if (id != null && !id.startsWith("auto:")) {
+                        database.dao().playlistDownloadIds(id.removePrefix("VL")).toSet()
+                    } else {
+                        durationSongs.mapTo(mutableSetOf()) { it.id } intersect downloadedSongIds
+                    }
+                ids.ifEmpty { durationSongs.mapTo(mutableSetOf()) { it.id } intersect downloadedSongIds }
+            },
+        )
 
     val selectionBar: @Composable () -> Unit = {
         val displayedKeys = displayedSongs.map(::occurrenceKey)
@@ -742,7 +762,7 @@ fun PlaylistScreen(
 
     Scaffold(
         modifier = Modifier.imePadding().nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = if (spotifyUi) SpotifyColors.Background else MaterialTheme.colorScheme.background,
+        containerColor = if (spotifyUi) MetrofyColors.Background else MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         snackbarHost = {
             SnackbarHost(
@@ -754,7 +774,7 @@ fun PlaylistScreen(
             if (selection.active) {
                 selectionBar()
             } else {
-                val collapsedColor = if (spotifyUi) SpotifyColors.Background else MaterialTheme.colorScheme.surface
+                val collapsedColor = if (spotifyUi) MetrofyColors.Background else MaterialTheme.colorScheme.surface
                 TopAppBar(
                     title = {
                         if (isTopBarCollapsed) {
@@ -772,7 +792,7 @@ fun PlaylistScreen(
                                 Modifier
                                     .tvFocusHighlight(CircleShape)
                                     .then(
-                                        if (showSpotifyScrim) {
+                                        if (showMetrofyScrim) {
                                             Modifier.drawBehind {
                                                 drawCircle(color = Color.Black.copy(alpha = 0.35f), radius = 18.dp.toPx())
                                             }
@@ -785,7 +805,7 @@ fun PlaylistScreen(
                             Icon(
                                 imageVector = if (spotifyUi) MetrofyIcons.BackArrow else MetrolistIcons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(Res.string.back),
-                                tint = if (spotifyUi) SpotifyColors.TextPrimary else LocalContentColor.current,
+                                tint = if (spotifyUi) MetrofyColors.TextPrimary else LocalContentColor.current,
                             )
                         }
                     },
@@ -796,7 +816,7 @@ fun PlaylistScreen(
                                     .tvFocusHighlight(CircleShape)
                                     .navigationPopupSource()
                                     .then(
-                                        if (showSpotifyScrim) {
+                                        if (showMetrofyScrim) {
                                             Modifier.drawBehind {
                                                 drawCircle(color = Color.Black.copy(alpha = 0.35f), radius = 18.dp.toPx())
                                             }
@@ -810,7 +830,7 @@ fun PlaylistScreen(
                             Icon(
                                 imageVector = if (spotifyUi) MetrofyIcons.MoreVert else MetrolistIcons.Default.MoreVert,
                                 contentDescription = stringResource(Res.string.more),
-                                tint = if (spotifyUi) SpotifyColors.TextPrimary else LocalContentColor.current,
+                                tint = if (spotifyUi) MetrofyColors.TextPrimary else LocalContentColor.current,
                             )
                         }
                     },
@@ -969,6 +989,8 @@ fun PlaylistScreen(
                             null
                         },
                     downloadedSongIds = downloadedSongIds,
+                    collectionDownloadState = downloadController.state.takeIf { isDownloadablePlaylist },
+                    onCollectionDownloadClick = downloadController.onClick.takeIf { isDownloadablePlaylist },
                     searchQuery = searchQuery,
                     onSearchQueryChange = { searchQuery = it },
                     reorderMode = reorderMode,
@@ -1440,6 +1462,8 @@ fun PlaylistScreen(
             )
         }
     }
+
+    downloadController.dialogs()
 }
 
 @Composable

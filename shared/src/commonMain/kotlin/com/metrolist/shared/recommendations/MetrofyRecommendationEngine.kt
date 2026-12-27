@@ -42,32 +42,32 @@ import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-const val SPOTIFY_ON_REPEAT_LIMIT = 30
-const val SPOTIFY_REPEAT_REWIND_LIMIT = 30
-const val SPOTIFY_DISCOVER_WEEKLY_LIMIT = 30
-const val SPOTIFY_DISCOVER_WEEKLY_MAX_PER_ARTIST = 2
-const val SPOTIFY_DAILY_MIX_LIMIT = 25
-const val SPOTIFY_DAILY_MIX_KNOWN_RATIO = 0.6
-const val SPOTIFY_MAX_DAILY_MIXES = 6
-const val SPOTIFY_RELEASE_RADAR_LIMIT = 25
-const val SPOTIFY_DAYLIST_LIMIT = 25
-const val SPOTIFY_RECOMMENDATION_CACHE_TTL_MS = 12L * 60L * 60L * 1000L
+const val METROFY_ON_REPEAT_LIMIT = 30
+const val METROFY_REPEAT_REWIND_LIMIT = 30
+const val METROFY_DISCOVER_WEEKLY_LIMIT = 30
+const val METROFY_DISCOVER_WEEKLY_MAX_PER_ARTIST = 2
+const val METROFY_DAILY_MIX_LIMIT = 25
+const val METROFY_DAILY_MIX_KNOWN_RATIO = 0.6
+const val METROFY_MAX_DAILY_MIXES = 6
+const val METROFY_RELEASE_RADAR_LIMIT = 25
+const val METROFY_DAYLIST_LIMIT = 25
+const val METROFY_RECOMMENDATION_CACHE_TTL_MS = 12L * 60L * 60L * 1000L
 
-internal const val SPOTIFY_TASTE_HISTORY_DAYS = 365L
-internal const val SPOTIFY_MIN_PERSONALIZATION_TRACKS = 4
-internal const val SPOTIFY_RELATED_SEED_LIMIT = 18
-internal const val SPOTIFY_MAX_RADIO_SEEDS = 14
-internal const val SPOTIFY_MAX_RELEASE_RADAR_ARTISTS = 6
-internal const val SPOTIFY_RELEASE_RADAR_TIMEOUT_MS = 6_000L
-internal const val SPOTIFY_ON_REPEAT_MIN_HISTORY_TRACKS = 4
-internal const val SPOTIFY_RADIO_CONCURRENCY = 4
-internal const val SPOTIFY_RADIO_SEED_TIMEOUT_MS = 5_000L
+internal const val METROFY_TASTE_HISTORY_DAYS = 365L
+internal const val METROFY_MIN_PERSONALIZATION_TRACKS = 4
+internal const val METROFY_RELATED_SEED_LIMIT = 18
+internal const val METROFY_MAX_RADIO_SEEDS = 14
+internal const val METROFY_MAX_RELEASE_RADAR_ARTISTS = 6
+internal const val METROFY_RELEASE_RADAR_TIMEOUT_MS = 6_000L
+internal const val METROFY_ON_REPEAT_MIN_HISTORY_TRACKS = 4
+internal const val METROFY_RADIO_CONCURRENCY = 4
+internal const val METROFY_RADIO_SEED_TIMEOUT_MS = 5_000L
 
-private const val SPOTIFY_DAILY_MIX_FRESH_PER_ARTIST = 3
-private const val SPOTIFY_DAILY_MIX_MAX_KNOWN_PER_ARTIST = 5
-private const val SPOTIFY_RELEASE_RADAR_RANK_MAX_PER_ARTIST = 2
+private const val METROFY_DAILY_MIX_FRESH_PER_ARTIST = 3
+private const val METROFY_DAILY_MIX_MAX_KNOWN_PER_ARTIST = 5
+private const val METROFY_RELEASE_RADAR_RANK_MAX_PER_ARTIST = 2
 
-enum class SpotifyMixKind {
+enum class MetrofyMixKind {
     DAILY_MIX,
     DISCOVER_WEEKLY,
     RELEASE_RADAR,
@@ -76,56 +76,56 @@ enum class SpotifyMixKind {
     DAYLIST,
 }
 
-enum class SpotifyDaylistPeriod {
+enum class MetrofyDaylistPeriod {
     MORNING,
     AFTERNOON,
     EVENING,
     LATE_NIGHT,
 }
 
-data class SpotifyMix(
+data class MetrofyMix(
     val id: String,
-    val kind: SpotifyMixKind,
+    val kind: MetrofyMixKind,
     val index: Int,
     val songs: List<SongItem>,
     val topArtistNames: List<String>,
     val generatedAtMs: Long,
-    val daylistPeriod: SpotifyDaylistPeriod? = null,
-    val daylistContext: SpotifyDaylistContext? = null,
+    val daylistPeriod: MetrofyDaylistPeriod? = null,
+    val daylistContext: MetrofyDaylistContext? = null,
 )
 
-data class SpotifyRecommendationBundle(
+data class MetrofyRecommendationBundle(
     val hasEnoughData: Boolean,
-    val mixes: List<SpotifyMix>,
+    val mixes: List<MetrofyMix>,
     val generatedAtMs: Long,
     val newReleases: List<AlbumItem> = emptyList(),
 ) {
-    val dailyMixes: List<SpotifyMix>
-        get() = mixes.filter { it.kind == SpotifyMixKind.DAILY_MIX }
+    val dailyMixes: List<MetrofyMix>
+        get() = mixes.filter { it.kind == MetrofyMixKind.DAILY_MIX }
 
-    val discoverWeekly: SpotifyMix?
-        get() = mixes.firstOrNull { it.kind == SpotifyMixKind.DISCOVER_WEEKLY }
+    val discoverWeekly: MetrofyMix?
+        get() = mixes.firstOrNull { it.kind == MetrofyMixKind.DISCOVER_WEEKLY }
 
-    val releaseRadar: SpotifyMix?
-        get() = mixes.firstOrNull { it.kind == SpotifyMixKind.RELEASE_RADAR }
+    val releaseRadar: MetrofyMix?
+        get() = mixes.firstOrNull { it.kind == MetrofyMixKind.RELEASE_RADAR }
 
-    val onRepeat: SpotifyMix?
-        get() = mixes.firstOrNull { it.kind == SpotifyMixKind.ON_REPEAT }
+    val onRepeat: MetrofyMix?
+        get() = mixes.firstOrNull { it.kind == MetrofyMixKind.ON_REPEAT }
 
-    val repeatRewind: SpotifyMix?
-        get() = mixes.firstOrNull { it.kind == SpotifyMixKind.REPEAT_REWIND }
+    val repeatRewind: MetrofyMix?
+        get() = mixes.firstOrNull { it.kind == MetrofyMixKind.REPEAT_REWIND }
 
-    val daylist: SpotifyMix?
-        get() = mixes.firstOrNull { it.kind == SpotifyMixKind.DAYLIST }
+    val daylist: MetrofyMix?
+        get() = mixes.firstOrNull { it.kind == MetrofyMixKind.DAYLIST }
 }
 
-data class PlannedSpotifyMix(
-    val kind: SpotifyMixKind,
+data class PlannedMetrofyMix(
+    val kind: MetrofyMixKind,
     val index: Int,
     val songs: List<SongItem>,
     val topArtistNames: List<String>,
-    val daylistPeriod: SpotifyDaylistPeriod? = null,
-    val daylistContext: SpotifyDaylistContext? = null,
+    val daylistPeriod: MetrofyDaylistPeriod? = null,
+    val daylistContext: MetrofyDaylistContext? = null,
 )
 
 private data class CandidateAccumulator(
@@ -138,7 +138,7 @@ private fun SongItem.isRecommendationCandidate(): Boolean = id.isNotBlank() && !
 
 private fun SongItem.isUsableRadioSeed(): Boolean = isRecommendationCandidate() && !isLocal && !id.startsWith("local_")
 
-private fun SongItem.recommendationArtistKeys(): List<String> = artists.map(::spotifyArtistKey).distinct().ifEmpty { listOf("song:$id") }
+private fun SongItem.recommendationArtistKeys(): List<String> = artists.map(::tasteArtistKey).distinct().ifEmpty { listOf("song:$id") }
 
 internal fun filterTastePlaylistMemberships(
     memberships: List<PlaylistSongMembership>,
@@ -167,9 +167,9 @@ internal fun List<SongItem>.withoutExcludedTasteSongs(excludedSongIds: Set<Strin
     if (excludedSongIds.isEmpty()) this else filter { it.id !in excludedSongIds }
 
 internal fun filterRecentReleaseCandidates(
-    releasesByArtistId: Map<String, List<SpotifyReleaseCandidate>>,
+    releasesByArtistId: Map<String, List<MetrofyReleaseCandidate>>,
     currentYear: Int,
-): Map<String, List<SpotifyReleaseCandidate>> =
+): Map<String, List<MetrofyReleaseCandidate>> =
     releasesByArtistId
         .mapValues { (_, candidates) ->
             candidates.filter { candidate ->
@@ -184,21 +184,21 @@ internal fun filterRecentReleaseCandidates(
 
 private fun weekdayFromEpochMs(timestampMs: Long): Int {
     if (timestampMs <= 0L) return 1
-    val epochDay = timestampMs / SPOTIFY_DAY_MS
+    val epochDay = timestampMs / METROFY_DAY_MS
     val mod = ((epochDay + 3L) % 7L + 7L) % 7L
     return mod.toInt() + 1
 }
 
 private fun clusterPositiveArtists(
-    profile: SpotifyTasteProfile,
-    maxMixes: Int = SPOTIFY_MAX_DAILY_MIXES,
-): List<List<SpotifyArtistScore>> {
+    profile: TasteProfile,
+    maxMixes: Int = METROFY_MAX_DAILY_MIXES,
+): List<List<ArtistScore>> {
     if (maxMixes <= 0) return emptyList()
     val positiveArtists = profile.topArtists.filter { it.score > 0.0 }
     if (positiveArtists.isEmpty()) return emptyList()
-    val mixCount = SpotifyRecommendationPlanner.dailyMixCount(positiveArtists.size, maxMixes)
+    val mixCount = MetrofyRecommendationPlanner.dailyMixCount(positiveArtists.size, maxMixes)
     val artists = positiveArtists.take((mixCount * 6).coerceAtLeast(6))
-    return SpotifyMixAlgorithms.clusterArtistsPmiKMedoids(
+    return MetrofyMixAlgorithms.clusterArtistsPmiKMedoids(
         artists = artists,
         mixCount = mixCount,
         artistPmiCooccurrence = profile.artistPmiCooccurrence,
@@ -214,7 +214,7 @@ internal fun topArtistNamesForSongs(
     val counts = LinkedHashMap<String, Pair<String, Int>>()
     songs.forEach { song ->
         song.artists.forEach { artist ->
-            val key = spotifyArtistKey(artist)
+            val key = tasteArtistKey(artist)
             val name = artist.name.trim().takeIf(String::isNotBlank) ?: return@forEach
             val existing = counts[key]
             counts[key] = name to ((existing?.second ?: 0) + 1)
@@ -226,11 +226,11 @@ internal fun topArtistNamesForSongs(
         .take(limit)
 }
 
-object SpotifyRecommendationPlanner {
+object MetrofyRecommendationPlanner {
     fun buildOnRepeat(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         songsById: Map<String, SongItem>,
-        limit: Int = SPOTIFY_ON_REPEAT_LIMIT,
+        limit: Int = METROFY_ON_REPEAT_LIMIT,
     ): List<SongItem> {
         if (limit <= 0) return emptyList()
         val result = mutableListOf<SongItem>()
@@ -252,7 +252,7 @@ object SpotifyRecommendationPlanner {
                 }
             }
 
-        if (result.size < SPOTIFY_ON_REPEAT_MIN_HISTORY_TRACKS) {
+        if (result.size < METROFY_ON_REPEAT_MIN_HISTORY_TRACKS) {
             (profile.likedSongIds + profile.librarySongIds + profile.playlistSongIds)
                 .mapNotNull { id -> songsById[id]?.takeIf { it.isRecommendationCandidate() && !isLowQualityRecommendationNoise(it) } }
                 .filter { profile.songScore(it.id) >= 0.0 }
@@ -263,9 +263,9 @@ object SpotifyRecommendationPlanner {
     }
 
     fun buildRepeatRewind(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         songsById: Map<String, SongItem>,
-        limit: Int = SPOTIFY_REPEAT_REWIND_LIMIT,
+        limit: Int = METROFY_REPEAT_REWIND_LIMIT,
         maxSongsPerArtist: Int = 3,
     ): List<SongItem> {
         if (limit <= 0) return emptyList()
@@ -302,18 +302,18 @@ object SpotifyRecommendationPlanner {
     }
 
     fun buildDiscoverWeekly(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         relatedBySeedId: Map<String, List<SongItem>>,
-        limit: Int = SPOTIFY_DISCOVER_WEEKLY_LIMIT,
-        maxSongsPerArtist: Int = SPOTIFY_DISCOVER_WEEKLY_MAX_PER_ARTIST,
+        limit: Int = METROFY_DISCOVER_WEEKLY_LIMIT,
+        maxSongsPerArtist: Int = METROFY_DISCOVER_WEEKLY_MAX_PER_ARTIST,
         nowMs: Long = 0L,
-        clusters: List<List<SpotifyArtistScore>> = emptyList(),
+        clusters: List<List<ArtistScore>> = emptyList(),
         excludedSongIds: Set<String> = emptySet(),
         userPrefersLiveOrRemix: Boolean = false,
     ): List<SongItem> {
         if (limit <= 0) return emptyList()
         val planned =
-            SpotifyMixAlgorithms.planDiscoverWeeklyV2(
+            MetrofyMixAlgorithms.planDiscoverWeeklyV2(
                 profile = profile,
                 relatedBySeedId = relatedBySeedId,
                 limit = limit,
@@ -332,10 +332,10 @@ object SpotifyRecommendationPlanner {
     }
 
     fun buildReleaseRadar(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         releasesByArtistId: Map<String, List<SongItem>>,
         relatedBySeedId: Map<String, List<SongItem>> = emptyMap(),
-        limit: Int = SPOTIFY_RELEASE_RADAR_LIMIT,
+        limit: Int = METROFY_RELEASE_RADAR_LIMIT,
         maxSongsPerArtist: Int = 4,
         excludedSongIds: Set<String> = emptySet(),
     ): List<SongItem> {
@@ -403,22 +403,22 @@ object SpotifyRecommendationPlanner {
     }
 
     fun buildDaylist(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         songsById: Map<String, SongItem>,
         relatedBySeedId: Map<String, List<SongItem>>,
-        period: SpotifyDaylistPeriod,
-        limit: Int = SPOTIFY_DAYLIST_LIMIT,
+        period: MetrofyDaylistPeriod,
+        limit: Int = METROFY_DAYLIST_LIMIT,
         nowMs: Long = 0L,
         dayOfWeek: Int = 0,
         isWeekend: Boolean = false,
-        clusters: List<List<SpotifyArtistScore>> = emptyList(),
+        clusters: List<List<ArtistScore>> = emptyList(),
         avoidSongIds: Set<String> = emptySet(),
         excludedSongIds: Set<String> = emptySet(),
         playlistNames: Collection<String> = emptyList(),
-    ): PlannedSpotifyMix? {
+    ): PlannedMetrofyMix? {
         if (limit <= 0) return null
         val planned =
-            SpotifyMixAlgorithms.planDaylistV2(
+            MetrofyMixAlgorithms.planDaylistV2(
                 profile = profile,
                 songsById = songsById,
                 relatedBySeedId = relatedBySeedId,
@@ -440,7 +440,7 @@ object SpotifyRecommendationPlanner {
                 trackSignature = ::normalizedTrackSignature,
             ) ?: return null
         val context =
-            SpotifyDaylistDescriptor.inferMood(
+            MetrofyDaylistDescriptor.inferMood(
                 period = period,
                 isWeekend = isWeekend,
                 playlistNames = playlistNames,
@@ -450,14 +450,14 @@ object SpotifyRecommendationPlanner {
     }
 
     fun buildDailyMixes(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         tracksById: Map<String, SongItem>,
         relatedBySeedId: Map<String, List<SongItem>>,
-        limitPerMix: Int = SPOTIFY_DAILY_MIX_LIMIT,
-        maxMixes: Int = SPOTIFY_MAX_DAILY_MIXES,
-        clusters: List<List<SpotifyArtistScore>> = emptyList(),
+        limitPerMix: Int = METROFY_DAILY_MIX_LIMIT,
+        maxMixes: Int = METROFY_MAX_DAILY_MIXES,
+        clusters: List<List<ArtistScore>> = emptyList(),
         excludedSongIds: Set<String> = emptySet(),
-    ): List<PlannedSpotifyMix> {
+    ): List<PlannedMetrofyMix> {
         if (limitPerMix <= 0 || maxMixes <= 0) return emptyList()
         val knownSongs =
             (profile.knownSongIds + profile.playedSongIds)
@@ -472,10 +472,10 @@ object SpotifyRecommendationPlanner {
 
         val resolvedClusters = clusters.ifEmpty { clusterPositiveArtists(profile, maxMixes) }
         val usedSongIds = mutableSetOf<String>()
-        val mixes = mutableListOf<PlannedSpotifyMix>()
+        val mixes = mutableListOf<PlannedMetrofyMix>()
 
         val knownTarget =
-            (limitPerMix * SPOTIFY_DAILY_MIX_KNOWN_RATIO)
+            (limitPerMix * METROFY_DAILY_MIX_KNOWN_RATIO)
                 .roundToInt()
                 .coerceIn(1, limitPerMix)
         val relatedTarget = limitPerMix - knownTarget
@@ -533,12 +533,12 @@ object SpotifyRecommendationPlanner {
             }
 
             val interleaved =
-                SpotifyMixAlgorithms.interleaveWithArtistSpacing(
+                MetrofyMixAlgorithms.interleaveWithArtistSpacing(
                     known = selectedKnown,
                     fresh = selectedRelated,
                     knownRun = 3,
                     freshRun = 2,
-                    maxPerArtist = SPOTIFY_DAILY_MIX_MAX_KNOWN_PER_ARTIST,
+                    maxPerArtist = METROFY_DAILY_MIX_MAX_KNOWN_PER_ARTIST,
                     trackSignature = ::normalizedTrackSignature,
                 )
             val songs =
@@ -562,11 +562,11 @@ object SpotifyRecommendationPlanner {
                 }
             if (songs.isNotEmpty()) {
                 val orderedArtists =
-                    cluster.sortedWith(compareByDescending<SpotifyArtistScore> { it.score }.thenBy { it.artistId })
+                    cluster.sortedWith(compareByDescending<ArtistScore> { it.score }.thenBy { it.artistId })
                 val topArtistNames = orderedArtists.map { it.name }.distinct().take(3)
                 mixes +=
-                    PlannedSpotifyMix(
-                        kind = SpotifyMixKind.DAILY_MIX,
+                    PlannedMetrofyMix(
+                        kind = MetrofyMixKind.DAILY_MIX,
                         index = mixes.size + 1,
                         songs = songs,
                         topArtistNames = topArtistNames,
@@ -593,12 +593,12 @@ object SpotifyRecommendationPlanner {
     }
 
     internal fun clusterArtists(
-        profile: SpotifyTasteProfile,
-        artists: List<SpotifyArtistScore>,
+        profile: TasteProfile,
+        artists: List<ArtistScore>,
         mixCount: Int,
-    ): List<List<SpotifyArtistScore>> {
+    ): List<List<ArtistScore>> {
         if (mixCount <= 0) return emptyList()
-        return SpotifyMixAlgorithms.clusterArtistsPmiKMedoids(
+        return MetrofyMixAlgorithms.clusterArtistsPmiKMedoids(
             artists = artists,
             mixCount = mixCount,
             artistPmiCooccurrence = profile.artistPmiCooccurrence,
@@ -607,7 +607,7 @@ object SpotifyRecommendationPlanner {
     }
 
     private fun clusterAffinityForSong(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         song: SongItem,
         clusterArtistIds: Set<String>,
     ): Double {
@@ -620,7 +620,7 @@ object SpotifyRecommendationPlanner {
     }
 
     private fun relatedCandidatesForCluster(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         clusterArtistIds: Set<String>,
         seedSongs: List<SongItem>,
         relatedBySeedId: Map<String, List<SongItem>>,
@@ -630,7 +630,7 @@ object SpotifyRecommendationPlanner {
             seedSongs
                 .sortedWith(compareByDescending<SongItem> { profile.songScore(it.id) }.thenBy { it.id })
                 .distinctBy { it.id }
-                .take(SPOTIFY_RELATED_SEED_LIMIT)
+                .take(METROFY_RELATED_SEED_LIMIT)
         val candidates = LinkedHashMap<String, CandidateAccumulator>()
         uniqueSeeds.forEachIndexed { seedRank, seed ->
             val seedAffinity = profile.songScore(seed.id).coerceAtLeast(0.1)
@@ -661,45 +661,45 @@ object SpotifyRecommendationPlanner {
 
 private val DEFAULT_ARTIST_RELEASE_LOADER: suspend (String) -> List<SongItem> = ::loadArtistRecentReleases
 
-class SpotifyRecommendationEngine(
+class MetrofyRecommendationEngine(
     private val radioLoader: suspend (String) -> List<SongItem> = { seedId ->
         GlobalYouTubeRepository.instance.startRadioQueue(seedId).songs
     },
     private val artistReleaseLoader: suspend (String) -> List<SongItem> = DEFAULT_ARTIST_RELEASE_LOADER,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-    private val cacheTtlMs: Long = SPOTIFY_RECOMMENDATION_CACHE_TTL_MS,
+    private val cacheTtlMs: Long = METROFY_RECOMMENDATION_CACHE_TTL_MS,
     private val timeZone: () -> TimeZone = { TimeZone.currentSystemDefault() },
-    private val releaseCandidateLoader: (suspend (String, Int) -> List<SpotifyReleaseCandidate>)? = null,
-    private val albumReleaseLoader: (suspend (String, Int) -> List<SpotifyAlbumReleaseCandidate>)? = null,
+    private val releaseCandidateLoader: (suspend (String, Int) -> List<MetrofyReleaseCandidate>)? = null,
+    private val albumReleaseLoader: (suspend (String, Int) -> List<MetrofyAlbumReleaseCandidate>)? = null,
 ) {
     private data class CachedRecommendations(
         val database: MusicDatabase,
-        val bundle: SpotifyRecommendationBundle,
+        val bundle: MetrofyRecommendationBundle,
         val exclusionKey: Pair<Set<String>, Set<String>>,
     )
 
     private data class ReleaseRadarLoadResult(
-        val candidatesByArtistId: Map<String, List<SpotifyReleaseCandidate>>,
-        val albumsByArtistId: Map<String, List<SpotifyAlbumReleaseCandidate>>,
+        val candidatesByArtistId: Map<String, List<MetrofyReleaseCandidate>>,
+        val albumsByArtistId: Map<String, List<MetrofyAlbumReleaseCandidate>>,
     )
 
     private val mutex = Mutex()
     private var cached: CachedRecommendations? = null
 
     companion object {
-        val default: SpotifyRecommendationEngine by lazy { SpotifyRecommendationEngine() }
+        val default: MetrofyRecommendationEngine by lazy { MetrofyRecommendationEngine() }
     }
 
     suspend fun load(
         database: MusicDatabase,
         forceRefresh: Boolean = false,
-    ): SpotifyRecommendationBundle =
+    ): MetrofyRecommendationBundle =
         mutex.withLock {
             val now = nowMs()
             val zone = timeZone()
             val currentPeriod = daylistPeriodForTimestamp(now, zone)
             val currentExclusionKey =
-                SpotifyTasteExclusions.excludedSongIds() to SpotifyTasteExclusions.excludedPlaylistIds()
+                MetrofyTasteExclusions.excludedSongIds() to MetrofyTasteExclusions.excludedPlaylistIds()
             val current = cached
             if (
                 !forceRefresh &&
@@ -719,7 +719,7 @@ class SpotifyRecommendationEngine(
             bundle
         }
 
-    suspend fun refresh(database: MusicDatabase): SpotifyRecommendationBundle = load(database, forceRefresh = true)
+    suspend fun refresh(database: MusicDatabase): MetrofyRecommendationBundle = load(database, forceRefresh = true)
 
     suspend fun loadNewReleases(
         database: MusicDatabase,
@@ -734,10 +734,10 @@ class SpotifyRecommendationEngine(
         database: MusicDatabase,
         now: Long,
         zone: TimeZone,
-    ): SpotifyRecommendationBundle {
+    ): MetrofyRecommendationBundle {
         val dao = database.dao()
-        val excludedSongIds = SpotifyTasteExclusions.excludedSongIds()
-        val excludedPlaylistIds = SpotifyTasteExclusions.excludedPlaylistIds()
+        val excludedSongIds = MetrofyTasteExclusions.excludedSongIds()
+        val excludedPlaylistIds = MetrofyTasteExclusions.excludedPlaylistIds()
         val playlistEntities = dao.allPlaylists().first()
         val excludedMembershipPlaylistIds =
             excludedPlaylistIds +
@@ -759,7 +759,7 @@ class SpotifyRecommendationEngine(
         val savedAlbumIds = dao.bookmarkedAlbumIds().first().toSet()
         val spotifySongIds = database.importTrackMatchDao().spotifyMatchedSongIds().toSet()
         val followedArtists =
-            dao.bookmarkedArtistEntities().map { SpotifyFollowedArtist(artistId = it.id, name = it.name) }
+            dao.bookmarkedArtistEntities().map { FollowedArtist(artistId = it.id, name = it.name) }
         val songsById = LinkedHashMap<String, SongItem>()
         val tracks =
             songs.map { song ->
@@ -767,7 +767,7 @@ class SpotifyRecommendationEngine(
                 songsById.putIfAbsent(item.id, item)
                 val inSavedAlbum =
                     song.song.albumId in savedAlbumIds || song.albums.any { it.id in savedAlbumIds }
-                SpotifyTasteTrack(
+                TasteTrack(
                     song = item,
                     liked = song.song.liked,
                     inLibrary = song.song.inLibrary != null,
@@ -784,7 +784,7 @@ class SpotifyRecommendationEngine(
                             ?.toEpochMilliseconds(),
                 )
             }
-        val sinceMs = now - SPOTIFY_TASTE_HISTORY_DAYS * SPOTIFY_DAY_MS
+        val sinceMs = now - METROFY_TASTE_HISTORY_DAYS * METROFY_DAY_MS
         val events =
             dao.recommendationEvents(sinceMs).mapNotNull { event ->
                 if (event.songId in excludedSongIds) return@mapNotNull null
@@ -792,7 +792,7 @@ class SpotifyRecommendationEngine(
                 if (timestampMs <= 0L) {
                     null
                 } else {
-                    SpotifyTasteEvent(
+                    TasteEvent(
                         songId = event.songId,
                         timestampMs = timestampMs,
                         playTimeMs = event.playTime,
@@ -801,7 +801,7 @@ class SpotifyRecommendationEngine(
                 }
             }
         val profile =
-            SpotifyTasteProfiler.profile(
+            TasteProfiler.profile(
                 tracks = tracks,
                 followedArtists = followedArtists,
                 events = events,
@@ -810,8 +810,8 @@ class SpotifyRecommendationEngine(
                 timeZone = zone,
                 playlistNamesById = playlistNamesById,
             )
-        if ((profile.knownSongIds + profile.playedSongIds).size < SPOTIFY_MIN_PERSONALIZATION_TRACKS) {
-            return SpotifyRecommendationBundle(hasEnoughData = false, mixes = emptyList(), generatedAtMs = now)
+        if ((profile.knownSongIds + profile.playedSongIds).size < METROFY_MIN_PERSONALIZATION_TRACKS) {
+            return MetrofyRecommendationBundle(hasEnoughData = false, mixes = emptyList(), generatedAtMs = now)
         }
 
         val localNow = Instant.fromEpochMilliseconds(now).toLocalDateTime(zone)
@@ -848,7 +848,7 @@ class SpotifyRecommendationEngine(
             )
 
         val dailyPlans =
-            SpotifyRecommendationPlanner.buildDailyMixes(
+            MetrofyRecommendationPlanner.buildDailyMixes(
                 profile = profile,
                 tracksById = songsById,
                 relatedBySeedId = relatedBySeed,
@@ -856,11 +856,11 @@ class SpotifyRecommendationEngine(
                 excludedSongIds = excludedSongIds,
             )
         val discoverSongs =
-            SpotifyRecommendationPlanner.buildDiscoverWeekly(
+            MetrofyRecommendationPlanner.buildDiscoverWeekly(
                 profile = profile,
                 relatedBySeedId = relatedBySeed,
-                limit = SPOTIFY_DISCOVER_WEEKLY_LIMIT,
-                maxSongsPerArtist = SPOTIFY_DISCOVER_WEEKLY_MAX_PER_ARTIST,
+                limit = METROFY_DISCOVER_WEEKLY_LIMIT,
+                maxSongsPerArtist = METROFY_DISCOVER_WEEKLY_MAX_PER_ARTIST,
                 nowMs = now,
                 clusters = clusters,
                 excludedSongIds = excludedSongIds,
@@ -871,8 +871,8 @@ class SpotifyRecommendationEngine(
                 releasesByArtistId = releaseCandidates,
                 knownSignatures = profile.knownTrackSignatures,
                 currentYear = currentYear,
-                limit = SPOTIFY_RELEASE_RADAR_LIMIT,
-                maxSongsPerArtist = SPOTIFY_RELEASE_RADAR_RANK_MAX_PER_ARTIST,
+                limit = METROFY_RELEASE_RADAR_LIMIT,
+                maxSongsPerArtist = METROFY_RELEASE_RADAR_RANK_MAX_PER_ARTIST,
                 predicate = { song ->
                     song.isRecommendationCandidate() &&
                         song.id !in excludedSongIds &&
@@ -882,19 +882,19 @@ class SpotifyRecommendationEngine(
             )
         val releaseRadarSongs =
             rankedReleaseRadar.ifEmpty {
-                SpotifyRecommendationPlanner.buildReleaseRadar(
+                MetrofyRecommendationPlanner.buildReleaseRadar(
                     profile = profile,
                     releasesByArtistId = emptyMap(),
                     relatedBySeedId = relatedBySeed,
-                    limit = SPOTIFY_RELEASE_RADAR_LIMIT,
-                    maxSongsPerArtist = SPOTIFY_RELEASE_RADAR_RANK_MAX_PER_ARTIST,
+                    limit = METROFY_RELEASE_RADAR_LIMIT,
+                    maxSongsPerArtist = METROFY_RELEASE_RADAR_RANK_MAX_PER_ARTIST,
                     excludedSongIds = excludedSongIds,
                 )
             }
         val onRepeatSongs =
-            SpotifyRecommendationPlanner.buildOnRepeat(profile, songsById, SPOTIFY_ON_REPEAT_LIMIT)
+            MetrofyRecommendationPlanner.buildOnRepeat(profile, songsById, METROFY_ON_REPEAT_LIMIT)
         val repeatRewindSongs =
-            SpotifyRecommendationPlanner.buildRepeatRewind(profile, songsById, SPOTIFY_REPEAT_REWIND_LIMIT)
+            MetrofyRecommendationPlanner.buildRepeatRewind(profile, songsById, METROFY_REPEAT_REWIND_LIMIT)
         val daylistAvoidSongIds =
             dailyPlans
                 .firstOrNull()
@@ -902,12 +902,12 @@ class SpotifyRecommendationEngine(
                 ?.mapTo(mutableSetOf()) { it.id }
                 .orEmpty()
         val daylistPlan =
-            SpotifyRecommendationPlanner.buildDaylist(
+            MetrofyRecommendationPlanner.buildDaylist(
                 profile = profile,
                 songsById = songsById,
                 relatedBySeedId = relatedBySeed,
                 period = currentPeriod,
-                limit = SPOTIFY_DAYLIST_LIMIT,
+                limit = METROFY_DAYLIST_LIMIT,
                 nowMs = now,
                 dayOfWeek = localNow.dayOfWeek.ordinal + 1,
                 isWeekend = isWeekend,
@@ -921,7 +921,7 @@ class SpotifyRecommendationEngine(
             buildList {
                 dailyPlans.forEach { plan ->
                     add(
-                        SpotifyMix(
+                        MetrofyMix(
                             id = "daily_mix_${plan.index}",
                             kind = plan.kind,
                             index = plan.index,
@@ -933,9 +933,9 @@ class SpotifyRecommendationEngine(
                 }
                 if (discoverSongs.isNotEmpty()) {
                     add(
-                        SpotifyMix(
+                        MetrofyMix(
                             id = "discover_weekly",
-                            kind = SpotifyMixKind.DISCOVER_WEEKLY,
+                            kind = MetrofyMixKind.DISCOVER_WEEKLY,
                             index = 0,
                             songs = discoverSongs,
                             topArtistNames = topArtistNamesForSongs(discoverSongs),
@@ -945,9 +945,9 @@ class SpotifyRecommendationEngine(
                 }
                 if (releaseRadarSongs.isNotEmpty()) {
                     add(
-                        SpotifyMix(
+                        MetrofyMix(
                             id = "release_radar",
-                            kind = SpotifyMixKind.RELEASE_RADAR,
+                            kind = MetrofyMixKind.RELEASE_RADAR,
                             index = 0,
                             songs = releaseRadarSongs,
                             topArtistNames = topArtistNamesForSongs(releaseRadarSongs),
@@ -957,9 +957,9 @@ class SpotifyRecommendationEngine(
                 }
                 if (daylistPlan != null && daylistPlan.songs.isNotEmpty()) {
                     add(
-                        SpotifyMix(
+                        MetrofyMix(
                             id = "daylist",
-                            kind = SpotifyMixKind.DAYLIST,
+                            kind = MetrofyMixKind.DAYLIST,
                             index = 0,
                             songs = daylistPlan.songs,
                             topArtistNames = daylistPlan.topArtistNames,
@@ -971,9 +971,9 @@ class SpotifyRecommendationEngine(
                 }
                 if (onRepeatSongs.isNotEmpty()) {
                     add(
-                        SpotifyMix(
+                        MetrofyMix(
                             id = "on_repeat",
-                            kind = SpotifyMixKind.ON_REPEAT,
+                            kind = MetrofyMixKind.ON_REPEAT,
                             index = 0,
                             songs = onRepeatSongs,
                             topArtistNames = topArtistNamesForSongs(onRepeatSongs),
@@ -983,9 +983,9 @@ class SpotifyRecommendationEngine(
                 }
                 if (repeatRewindSongs.isNotEmpty()) {
                     add(
-                        SpotifyMix(
+                        MetrofyMix(
                             id = "repeat_rewind",
-                            kind = SpotifyMixKind.REPEAT_REWIND,
+                            kind = MetrofyMixKind.REPEAT_REWIND,
                             index = 0,
                             songs = repeatRewindSongs,
                             topArtistNames = topArtistNamesForSongs(repeatRewindSongs),
@@ -994,7 +994,7 @@ class SpotifyRecommendationEngine(
                     )
                 }
             }
-        return SpotifyRecommendationBundle(
+        return MetrofyRecommendationBundle(
             hasEnoughData = true,
             mixes = mixes,
             generatedAtMs = now,
@@ -1003,7 +1003,7 @@ class SpotifyRecommendationEngine(
     }
 
     private suspend fun loadReleaseRadarData(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         currentYear: Int,
         now: Long,
     ): ReleaseRadarLoadResult {
@@ -1016,8 +1016,8 @@ class SpotifyRecommendationEngine(
                     currentYear = currentYear,
                     nowMs = now,
                 )
-            val candidatesByArtistId = LinkedHashMap<String, List<SpotifyReleaseCandidate>>()
-            val albumsByArtistId = LinkedHashMap<String, List<SpotifyAlbumReleaseCandidate>>()
+            val candidatesByArtistId = LinkedHashMap<String, List<MetrofyReleaseCandidate>>()
+            val albumsByArtistId = LinkedHashMap<String, List<MetrofyAlbumReleaseCandidate>>()
             bundles.forEach { (artistId, bundle) ->
                 val tracks =
                     bundle.tracks
@@ -1039,17 +1039,17 @@ class SpotifyRecommendationEngine(
     }
 
     private suspend fun loadAlbumReleaseCandidates(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         currentYear: Int,
         now: Long,
-        loader: suspend (String, Int) -> List<SpotifyAlbumReleaseCandidate>,
-    ): Map<String, List<SpotifyAlbumReleaseCandidate>> {
+        loader: suspend (String, Int) -> List<MetrofyAlbumReleaseCandidate>,
+    ): Map<String, List<MetrofyAlbumReleaseCandidate>> {
         val bundles =
             loadReleaseBundlesParallel(
                 profile = profile,
                 currentYear = currentYear,
                 bundleLoader = { artistId, year, _ ->
-                    SpotifyArtistReleaseBundle(
+                    MetrofyArtistReleaseBundle(
                         albums = loader(artistId, year).filter { it.album.id.isNotBlank() },
                     )
                 },
@@ -1061,11 +1061,11 @@ class SpotifyRecommendationEngine(
     }
 
     private suspend fun loadReleaseRadarCandidates(
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         currentYear: Int,
         now: Long,
-    ): Map<String, List<SpotifyReleaseCandidate>> {
-        val loader: suspend (String, Int) -> List<SpotifyReleaseCandidate> =
+    ): Map<String, List<MetrofyReleaseCandidate>> {
+        val loader: suspend (String, Int) -> List<MetrofyReleaseCandidate> =
             releaseCandidateLoader ?: { artistId, year ->
                 if (artistReleaseLoader === DEFAULT_ARTIST_RELEASE_LOADER) {
                     fetchArtistGenuineRecentReleases(artistId, year)
@@ -1091,11 +1091,11 @@ class SpotifyRecommendationEngine(
 
     private suspend fun loadRelatedBySeed(
         database: MusicDatabase,
-        profile: SpotifyTasteProfile,
+        profile: TasteProfile,
         songsById: Map<String, SongItem>,
-        period: SpotifyDaylistPeriod,
+        period: MetrofyDaylistPeriod,
         nowMs: Long,
-        clusters: List<List<SpotifyArtistScore>>,
+        clusters: List<List<ArtistScore>>,
         excludedSongIds: Set<String>,
     ): Map<String, List<SongItem>> {
         val seeds =
@@ -1110,7 +1110,7 @@ class SpotifyRecommendationEngine(
         if (seeds.isEmpty()) return emptyMap()
 
         val relatedBySeed = LinkedHashMap<String, List<SongItem>>()
-        seeds.take(SPOTIFY_RELATED_SEED_LIMIT).forEach { seed ->
+        seeds.take(METROFY_RELATED_SEED_LIMIT).forEach { seed ->
             val related =
                 try {
                     database.dao().relatedSongs(seed.id).map { it.toSongItem() }
@@ -1131,19 +1131,19 @@ class SpotifyRecommendationEngine(
         }
 
         val radioSeeds =
-            SpotifyMixAlgorithms.selectClusterAwareRadioSeeds(
+            MetrofyMixAlgorithms.selectClusterAwareRadioSeeds(
                 profile = profile,
                 songsById = songsById,
                 period = period,
                 nowMs = nowMs,
                 clusters = clusters,
-                maxSeeds = SPOTIFY_MAX_RADIO_SEEDS,
+                maxSeeds = METROFY_MAX_RADIO_SEEDS,
                 artistPmiCooccurrence = profile.artistPmiCooccurrence,
                 daylistVibeArtistScores = profile.daylistPlaylistVibeArtistScores,
                 skippedSongIds = profile.skippedSongIds + excludedSongIds,
                 isNoiseTrack = { song -> isLowQualityRecommendationNoise(song) },
             )
-        val semaphore = Semaphore(SPOTIFY_RADIO_CONCURRENCY)
+        val semaphore = Semaphore(METROFY_RADIO_CONCURRENCY)
         val radioResults =
             coroutineScope {
                 radioSeeds
@@ -1153,7 +1153,7 @@ class SpotifyRecommendationEngine(
                             try {
                                 semaphore.withPermit {
                                     val fetched =
-                                        withTimeoutOrNull(SPOTIFY_RADIO_SEED_TIMEOUT_MS) {
+                                        withTimeoutOrNull(METROFY_RADIO_SEED_TIMEOUT_MS) {
                                             radioLoader(seed.id)
                                         }.orEmpty()
                                     val filtered =
@@ -1248,9 +1248,9 @@ private suspend fun loadArtistRecentReleases(channelId: String): List<SongItem> 
         .take(8)
 }
 
-suspend fun saveSpotifyMixAsPlaylist(
+suspend fun saveMetrofyMixAsPlaylist(
     database: MusicDatabase,
-    mix: SpotifyMix,
+    mix: MetrofyMix,
     playlistName: String,
 ): Result<String> =
     try {

@@ -38,11 +38,11 @@ import com.metrolist.shared.auth.AuthManager
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.settings.LibraryFilterType
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.ui.metrofy.LocalSpotifyOpenProfile
+import com.metrolist.shared.ui.metrofy.LocalMetrofyOpenProfile
 import com.metrolist.shared.ui.navigation.Screen
 
 @Composable
-internal fun AndroidSpotifyProfileHost(
+internal fun AndroidMetrofyProfileHost(
     enabled: Boolean,
     authManager: AuthManager,
     database: MusicDatabase,
@@ -83,7 +83,7 @@ internal fun AndroidSpotifyProfileHost(
 
     Box(Modifier.fillMaxSize()) {
         val boxScope = this
-        CompositionLocalProvider(LocalSpotifyOpenProfile provides openProfile) {
+        CompositionLocalProvider(LocalMetrofyOpenProfile provides openProfile) {
             boxScope.content()
         }
 
@@ -122,7 +122,7 @@ internal fun AndroidSpotifyProfileHost(
                 exit = slideOutHorizontally { -it } + fadeOut(),
                 modifier = Modifier.align(Alignment.CenterStart).zIndex(41f),
             ) {
-                SpotifyProfileSidePanel(
+                MetrofyProfileSidePanel(
                     isLoggedIn = authManager.isLoggedIn,
                     accountName = authManager.accountName,
                     accountThumbnail = authManager.accountThumbnail,
@@ -144,7 +144,7 @@ internal fun AndroidSpotifyProfileHost(
                 exit = fadeOut() + slideOutHorizontally { it / 3 },
                 modifier = Modifier.matchParentSize().zIndex(42f),
             ) {
-                SpotifyProfileScreen(
+                MetrofyProfileScreen(
                     authManager = authManager,
                     database = database,
                     onBack = { profileVisible = false },

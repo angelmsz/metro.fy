@@ -64,10 +64,12 @@ import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.beta_tag
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.CollapsingTopAppBar
 import com.metrolist.shared.ui.components.singleLineMarquee
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.settings.LocalSettingsPageHasTopBar
 import com.metrolist.shared.ui.settings.rememberSettingsPageScrollBehavior
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -89,9 +91,11 @@ fun SettingsSubScreen(
 ) {
     val scrollBehavior = rememberSettingsPageScrollBehavior(compactTopBar)
     val miniPlayerInset = LocalMiniPlayerBottomInset.current
+    val spotifyUi = Settings.shared.spotifyUiEnabled
 
     Scaffold(
         modifier = scrollBehavior?.let { modifier.nestedScroll(it.nestedScrollConnection) } ?: modifier,
+        containerColor = if (spotifyUi) MetrofyColors.Background else MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             if (LocalSettingsPageHasTopBar.current) {
@@ -107,7 +111,12 @@ fun SettingsSubScreen(
                     actions = actions,
                     colors =
                         TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor =
+                                if (spotifyUi) {
+                                    MetrofyColors.Background
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
                         ),
                 )
             } else {
@@ -121,8 +130,18 @@ fun SettingsSubScreen(
                     actions = actions,
                     colors =
                         TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            containerColor =
+                                if (spotifyUi) {
+                                    MetrofyColors.Background
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                            scrolledContainerColor =
+                                if (spotifyUi) {
+                                    Color(0xFF181818)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
                         ),
                     scrollBehavior = scrollBehavior,
                 )
@@ -162,16 +181,25 @@ fun SettingsSubScreenGroup(
     title: String? = null,
     description: String? = null,
     isBeta: Boolean = false,
-    titleColor: Color = MaterialTheme.colorScheme.primary,
+    titleColor: Color =
+        if (Settings.shared.spotifyUiEnabled) {
+            MetrofyColors.TextPrimary
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
     content: @Composable () -> Unit,
 ) {
+    val spotifyUi = Settings.shared.spotifyUiEnabled
     Column(
         modifier = Modifier.fillMaxWidth().focusGroup(),
     ) {
         title?.let {
             Text(
                 text = if (isBeta) "$it ${stringResource(Res.string.beta_tag)}" else it,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                style =
+                    MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (spotifyUi) FontWeight.Bold else FontWeight.Medium,
+                    ),
                 color = titleColor,
                 modifier =
                     Modifier.padding(
@@ -205,7 +233,12 @@ fun SettingsSubScreenGroup(
     title: String? = null,
     description: String? = null,
     isBeta: Boolean = false,
-    titleColor: Color = MaterialTheme.colorScheme.primary,
+    titleColor: Color =
+        if (Settings.shared.spotifyUiEnabled) {
+            MetrofyColors.TextPrimary
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
     items: List<SettingsSubScreenItem>,
 ) {
     SettingsSubScreenGroup(
@@ -239,12 +272,25 @@ internal fun SettingsSubScreenItemRow(
     isLast: Boolean = false,
 ) {
     val isTv = LocalIsTv.current
+    val spotifyUi = Settings.shared.spotifyUiEnabled
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val shape = segmentedGroupShape(isFirst, isLast, isPressed)
+    val shape =
+        if (spotifyUi) {
+            RoundedCornerShape(
+                topStart = if (isFirst) 12.dp else 3.dp,
+                topEnd = if (isFirst) 12.dp else 3.dp,
+                bottomStart = if (isLast) 12.dp else 3.dp,
+                bottomEnd = if (isLast) 12.dp else 3.dp,
+            )
+        } else {
+            segmentedGroupShape(isFirst, isLast, isPressed)
+        }
     val backgroundColor by animateColorAsState(
         targetValue =
-            if (isPressed) {
+            if (spotifyUi) {
+                if (isPressed) Color(0xFF282828) else Color(0xFF1A1A1A)
+            } else if (isPressed) {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             } else {
                 MaterialTheme.colorScheme.surfaceContainer
@@ -284,7 +330,7 @@ internal fun SettingsSubScreenItemRow(
                         },
                     ).padding(
                         horizontal = 16.dp,
-                        vertical = 16.dp,
+                        vertical = if (spotifyUi) 13.dp else 16.dp,
                     ),
             verticalAlignment = Alignment.CenterVertically,
         ) {

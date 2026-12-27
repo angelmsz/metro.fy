@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -43,11 +45,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.generated.resources.*
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.BasicAlertDialog
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.playback.retainPlaybackKeyFocus
 import kotlinx.coroutines.cancel
 import org.jetbrains.compose.resources.stringResource
@@ -58,11 +63,12 @@ internal fun SettingsDialogSurface(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier.widthIn(min = 280.dp, max = 560.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = if (spotifyUiEnabled) RoundedCornerShape(16.dp) else MaterialTheme.shapes.extraLarge,
+            color = if (spotifyUiEnabled) MetrofyColors.SheetBackground else MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             content()
         }
@@ -226,17 +232,36 @@ internal fun SettingsConfirmDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
                 TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(Res.string.cancel))
+                    Text(
+                        stringResource(Res.string.cancel),
+                        color = if (spotifyUiEnabled) MetrofyColors.TextSecondary else Color.Unspecified,
+                    )
                 }
-                Button(
-                    onClick = {
-                        onConfirm()
-                        onDismiss()
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text(confirmLabel)
+                val onConfirmClick = {
+                    onConfirm()
+                    onDismiss()
+                }
+                if (spotifyUiEnabled) {
+                    Button(
+                        onClick = onConfirmClick,
+                        shape = CircleShape,
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = MetrofyColors.Accent,
+                                contentColor = MetrofyColors.OnAccent,
+                            ),
+                    ) {
+                        Text(confirmLabel)
+                    }
+                } else {
+                    Button(
+                        onClick = onConfirmClick,
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(confirmLabel)
+                    }
                 }
             }
         }

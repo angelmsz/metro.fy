@@ -148,7 +148,7 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.SongStatusIcons
 import com.metrolist.shared.ui.localizedYouTubeRequestError
 import com.metrolist.shared.ui.menu.onSecondaryClick
-import com.metrolist.shared.ui.metrofy.SpotifySearchContent
+import com.metrolist.shared.ui.metrofy.MetrofySearchContent
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.ContentMaxWidth
 import com.metrolist.shared.ui.navigation.acceptsInput
@@ -264,7 +264,7 @@ fun SearchContent(
     onAlbumPlay: ((AlbumItem) -> Unit)? = null,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifySearchContent(
+        MetrofySearchContent(
             uiState = uiState,
             text = text,
             onItemClick = onItemClick,

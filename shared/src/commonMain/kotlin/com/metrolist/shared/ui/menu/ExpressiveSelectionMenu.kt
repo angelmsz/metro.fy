@@ -12,6 +12,7 @@ import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
@@ -30,11 +31,13 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.DropdownMenuPopup
 import com.metrolist.shared.ui.components.Scrollbar
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.tv.RequestTvFocus
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -55,6 +58,7 @@ fun <T> BoxScope.ExpressiveSelectionMenu(
     optionEnabled: (T) -> Boolean = { true },
 ) {
     val haptic = rememberMetrolistHaptics()
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     Box(
         Modifier.matchParentSize().layout { measurable, constraints ->
             val placeable = measurable.measure(Constraints())
@@ -67,6 +71,7 @@ fun <T> BoxScope.ExpressiveSelectionMenu(
                 DropdownMenuGroup(
                     shapes = MenuDefaults.groupShape(0, 1),
                     modifier = Modifier.heightIn(max = 480.dp).verticalScrollWithDrag(scrollState),
+                    containerColor = if (spotifyUiEnabled) MetrofyColors.Elevated else MenuDefaults.groupStandardContainerColor,
                 ) {
                     options.forEachIndexed { index, option ->
                         val shapes = groupedMenuItemShapes(index, options.size)
@@ -110,6 +115,7 @@ fun <T> BoxScope.ExpressiveSelectionMenu(
                                     Icon(
                                         MetrolistIcons.Filled.Check,
                                         contentDescription = null,
+                                        tint = if (spotifyUiEnabled) MetrofyColors.Accent else LocalContentColor.current,
                                         modifier = Modifier.size(MenuDefaults.LeadingIconSize),
                                     )
                                 },

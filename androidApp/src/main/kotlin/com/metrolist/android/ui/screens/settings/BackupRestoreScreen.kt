@@ -81,8 +81,11 @@ import com.metrolist.android.spotifyimport.SpotifyLoginScreen
 import com.metrolist.android.spotifyimport.SpotifyPlaylistPickerSheet
 import com.metrolist.android.spotifyimport.SpotifyPlaylistPreviewSheet
 import com.metrolist.android.spotifyimport.androidSpotifyImportManager
+import com.metrolist.android.spotifyimport.estimateImportDurationText
 import com.metrolist.android.ui.component.TaskBottomSheet
 import com.metrolist.android.ui.metrofy.MetrofyImportReviewSheet
+import com.metrolist.android.ui.metrofy.MetrofyPendingReviewStore
+import com.metrolist.android.ui.metrofy.PendingReviewBatch
 import com.metrolist.android.utils.displayName
 import com.metrolist.android.utils.launchSafely
 import com.metrolist.android.utils.startActivitySafely
@@ -123,6 +126,7 @@ import com.metrolist.shared.generated.resources.foreign_import_desc
 import com.metrolist.shared.generated.resources.foreign_import_title
 import com.metrolist.shared.generated.resources.import_action_start
 import com.metrolist.shared.generated.resources.import_apple_music_account_playlists
+import com.metrolist.shared.generated.resources.import_before_start_info
 import com.metrolist.shared.generated.resources.import_choose_single_playlist
 import com.metrolist.shared.generated.resources.import_connect_amazon_music_account
 import com.metrolist.shared.generated.resources.import_connect_apple_music_account
@@ -152,6 +156,8 @@ import com.metrolist.shared.generated.resources.import_paste_youtube_hint
 import com.metrolist.shared.generated.resources.import_paste_youtube_link
 import com.metrolist.shared.generated.resources.import_pending_discard
 import com.metrolist.shared.generated.resources.import_pending_resume
+import com.metrolist.shared.generated.resources.import_pending_reviews_section_title
+import com.metrolist.shared.generated.resources.import_pending_reviews_summary
 import com.metrolist.shared.generated.resources.import_pending_section_title
 import com.metrolist.shared.generated.resources.import_pending_summary
 import com.metrolist.shared.generated.resources.import_playlists
@@ -170,8 +176,20 @@ import com.metrolist.shared.generated.resources.import_provider_tidal
 import com.metrolist.shared.generated.resources.import_provider_tidal_desc
 import com.metrolist.shared.generated.resources.import_provider_youtube
 import com.metrolist.shared.generated.resources.import_provider_youtube_desc
+import com.metrolist.shared.generated.resources.import_resume_existing_continue
+import com.metrolist.shared.generated.resources.import_resume_existing_message
+import com.metrolist.shared.generated.resources.import_resume_existing_new_copy
+import com.metrolist.shared.generated.resources.import_resume_existing_title
 import com.metrolist.shared.generated.resources.import_review_playlists
+import com.metrolist.shared.generated.resources.import_review_title
 import com.metrolist.shared.generated.resources.import_spotify_account_playlists
+import com.metrolist.shared.generated.resources.import_summary_doubtful_all_saved_note
+import com.metrolist.shared.generated.resources.import_summary_doubtful_note
+import com.metrolist.shared.generated.resources.import_summary_imported
+import com.metrolist.shared.generated.resources.import_summary_not_found
+import com.metrolist.shared.generated.resources.import_summary_review_button
+import com.metrolist.shared.generated.resources.import_summary_title
+import com.metrolist.shared.generated.resources.import_summary_to_review
 import com.metrolist.shared.generated.resources.imported_playlist
 import com.metrolist.shared.generated.resources.legacy_recovery_export_desc
 import com.metrolist.shared.generated.resources.legacy_recovery_export_failed
@@ -225,6 +243,7 @@ import com.metrolist.shared.playlistimport.PendingImportSnapshot
 import com.metrolist.shared.playlistimport.PendingImportStore
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
+import com.metrolist.shared.playlistimport.SongMatchEngine
 import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
 import com.metrolist.shared.playlistimport.importErrorMessage
 import com.metrolist.shared.settings.Settings
@@ -258,6 +277,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import timber.log.Timber
 import java.io.File
+import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.res.stringResource as androidStringResource
 import com.metrolist.android.ui.component.DensityAwareDialog as Dialog
@@ -288,9 +308,19 @@ private data class ApplePlaylistPreparation(
     val playlists: List<PlaylistMeta>,
 )
 
+private data class PendingResumePrompt(
+    val snapshot: PendingImportSnapshot,
+    val data: ImportedPlaylistData,
+    val destination: PlaylistImportManager.Destination,
+)
+
 @Composable
 @Suppress("FunctionName")
-fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
+fun BackupRestoreScreen(
+    onNavigateBack: () -> Unit,
+    autoOpenSpotify: Boolean = false,
+    onAutoOpenSpotifyConsumed: () -> Unit = {},
+) {
     val importedPlaylistText = stringResource(Res.string.imported_playlist)
     val playlistText = stringResource(Res.string.playlist)
     val unknownText = stringResource(Res.string.unknown)
@@ -337,11 +367,13 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     var isBusy by remember { mutableStateOf(false) }
     val activeImport by PlaylistImportStatusManager.activeImport.collectAsState()
     val pendingImports by PendingImportStore.snapshots.collectAsState()
+    val pendingReviewBatches by MetrofyPendingReviewStore.batches.collectAsState()
     val spotifyAutoSyncState by SpotifyAutoSyncManager.state.collectAsState()
     val controlsEnabled = !isBusy && activeImport?.isRunning != true
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { PendingImportStore.reloadFromSettings() }
+        MetrofyPendingReviewStore.reload(context)
     }
 
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
@@ -371,12 +403,21 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     val customPlaylistTitle = remember { TextFieldState() }
 
     var errorDetails by remember { mutableStateOf<Pair<String, List<PlaylistImportManager.CsvTrack>>?>(null) }
-    var reviewImportResult by remember { mutableStateOf<ImportProgressState.Completed?>(null) }
+    var completedImportSummary by remember { mutableStateOf<ImportProgressState.Completed?>(null) }
+    var summaryReviewBatch by remember { mutableStateOf<PendingReviewBatch?>(null) }
+    var openReviewBatch by remember { mutableStateOf<PendingReviewBatch?>(null) }
+    var pendingResumeImport by remember { mutableStateOf<PendingResumePrompt?>(null) }
 
     var duplicateWarning by remember { mutableStateOf<ImportProgressState.DuplicateDetected?>(null) }
     var pendingDuplicateDestination by remember { mutableStateOf<PlaylistImportManager.Destination?>(null) }
 
     var showSpotifyProviderDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(autoOpenSpotify) {
+        if (autoOpenSpotify) {
+            showSpotifyProviderDialog = true
+            onAutoOpenSpotifyConsumed()
+        }
+    }
     val spotifyInputUrl = remember { TextFieldState() }
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var isSpotifyAuthenticating by remember { mutableStateOf(false) }
@@ -590,6 +631,30 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
         filePickerLauncher.launchSafely(context, playlistFileTypes)
     }
 
+    fun recordCompletedImport(
+        completed: ImportProgressState.Completed,
+        coverUrl: String?,
+    ) {
+        if (completed.pendingTracks.isNotEmpty()) return
+        completedImportSummary = completed
+        val entries = completed.reviewEntries()
+        if (entries.isEmpty()) {
+            summaryReviewBatch = null
+        } else {
+            val batch =
+                PendingReviewBatch(
+                    id = "review-${UUID.randomUUID()}",
+                    playlistId = completed.playlistId,
+                    playlistTitle = completed.playlistTitle,
+                    provider = completed.provider,
+                    coverUrl = coverUrl,
+                    entries = entries,
+                )
+            MetrofyPendingReviewStore.save(context, batch)
+            summaryReviewBatch = batch
+        }
+    }
+
     fun startUnifiedImport(
         data: ImportedPlaylistData,
         destination: PlaylistImportManager.Destination,
@@ -600,6 +665,14 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             isBusy = true
             try {
                 if (!ignoreDuplicate) {
+                    val existingPending =
+                        withContext(Dispatchers.IO) {
+                            PendingImportStore.findMostAdvancedMatch(data.sourceImportId, targetTitle)
+                        }
+                    if (existingPending != null) {
+                        pendingResumeImport = PendingResumePrompt(existingPending, data, destination)
+                        return@launch
+                    }
                     val dup = UnifiedPlaylistImporter.checkForDuplicate(database, targetTitle, destination)
                     if (dup != null) {
                         duplicateWarning = dup
@@ -615,12 +688,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                 AndroidPlaylistImportTransfer
                     .start(context, playlistImportManager, data, targetTitle, destination)
                     .onSuccess { completed ->
-                        if (
-                            completed.pendingTracks.isEmpty() &&
-                            (completed.reviewTracks.isNotEmpty() || completed.unresolvedTracks.isNotEmpty())
-                        ) {
-                            reviewImportResult = completed
-                        }
+                        recordCompletedImport(completed, data.coverUrl)
                     }.onFailure { error ->
                         Timber.e(error, "Playlist import failed")
                         val message = importErrorMessage(error)
@@ -640,12 +708,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                 AndroidPlaylistImportTransfer
                     .resumePending(context, database, playlistImportManager, snapshot)
                     .onSuccess { completed ->
-                        if (
-                            completed.pendingTracks.isEmpty() &&
-                            (completed.reviewTracks.isNotEmpty() || completed.unresolvedTracks.isNotEmpty())
-                        ) {
-                            reviewImportResult = completed
-                        }
+                        recordCompletedImport(completed, snapshot.coverUrl)
                     }.onFailure { error ->
                         Timber.e(error, "Pending playlist import resume failed")
                         errorDetails = importErrorMessage(error) to emptyList()
@@ -667,12 +730,10 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                 AndroidPlaylistImportTransfer
                     .startBatch(context, playlistImportManager, imports, forceLocal)
                     .onSuccess { completed ->
-                        if (
-                            completed.pendingTracks.isEmpty() &&
-                            (completed.reviewTracks.isNotEmpty() || completed.unresolvedTracks.isNotEmpty())
-                        ) {
-                            reviewImportResult = completed
-                        }
+                        val coverUrl =
+                            imports.firstOrNull { it.title == completed.playlistTitle }?.coverUrl
+                                ?: imports.firstOrNull()?.coverUrl
+                        recordCompletedImport(completed, coverUrl)
                     }.onFailure { error ->
                         Timber.e(error, "Playlist import failed")
                         errorDetails = importErrorMessage(error) to emptyList()
@@ -1303,6 +1364,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             )
         } else if (showDestinationPicker) {
             val canManagePlaylists = GlobalYouTubeRepository.instance.canManagePlaylists()
+            val importEstimateText = estimateImportDurationText(data.tracks.size)
             val onBack = {
                 showDestinationPicker = false
                 if (!AndroidPlaylistImportTransfer.restorePreviousPreparation()) {
@@ -1326,6 +1388,25 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text =
+                                    stringResource(
+                                        Res.string.import_before_start_info,
+                                        data.tracks.size,
+                                        importEstimateText,
+                                    ),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
                     item {
                         Text(
                             pluralStringResource(
@@ -1460,25 +1541,90 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
         }
     }
 
-    reviewImportResult?.let { completed ->
-        val entries =
-            completed.reviewTracks.ifEmpty {
-                completed.unresolvedTracks.map { track ->
-                    PlaylistImportManager.TrackReviewEntry(
-                        track = track,
-                        confidence = null,
-                        song = null,
-                        score = 0,
-                        playlistId = completed.playlistId,
-                        provider = completed.provider,
+    PopupContent(completedImportSummary) { completed ->
+        val toReviewCount = completed.reviewTracks.count { it.confidence != null }
+        val doubtfulCount =
+            completed.reviewTracks.count { it.confidence == SongMatchEngine.Confidence.DOUBTFUL }
+        val otherVersionCount =
+            completed.reviewTracks.count { it.confidence == SongMatchEngine.Confidence.OTHER_VERSION }
+        val notFoundCount =
+            maxOf(
+                completed.unresolvedTracks.size,
+                completed.reviewTracks.count { it.confidence == null },
+            )
+        val hasReviewEntries = toReviewCount + notFoundCount > 0
+        val closeSummary = {
+            completedImportSummary = null
+            summaryReviewBatch = null
+        }
+        AlertDialog(
+            onDismissRequest = closeSummary,
+            title = { Text(stringResource(Res.string.import_summary_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ImportSummaryRow(
+                        label = stringResource(Res.string.import_summary_imported),
+                        value = completed.importedTracks,
                     )
+                    ImportSummaryRow(
+                        label = stringResource(Res.string.import_summary_to_review),
+                        value = toReviewCount,
+                    )
+                    ImportSummaryRow(
+                        label = stringResource(Res.string.import_summary_not_found),
+                        value = notFoundCount,
+                    )
+                    if (doubtfulCount > 0) {
+                        Text(
+                            text =
+                                stringResource(
+                                    if (otherVersionCount == 0 && notFoundCount == 0) {
+                                        Res.string.import_summary_doubtful_all_saved_note
+                                    } else {
+                                        Res.string.import_summary_doubtful_note
+                                    },
+                                ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-            }
+            },
+            confirmButton = {
+                if (hasReviewEntries) {
+                    Button(
+                        onClick = {
+                            val batch = summaryReviewBatch
+                            completedImportSummary = null
+                            summaryReviewBatch = null
+                            openReviewBatch = batch
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(Res.string.import_summary_review_button))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = closeSummary,
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(Res.string.close))
+                }
+            },
+        )
+    }
+
+    openReviewBatch?.let { batch ->
         MetrofyImportReviewSheet(
-            entries = entries,
-            fallbackPlaylistId = completed.playlistId,
-            fallbackProvider = completed.provider,
-            onDismiss = { reviewImportResult = null },
+            entries = batch.entries,
+            fallbackPlaylistId = batch.playlistId,
+            fallbackProvider = batch.provider,
+            onDismiss = { openReviewBatch = null },
+            playlistTitle = batch.playlistTitle,
+            coverUrl = batch.coverUrl,
+            reviewBatchId = batch.id,
         )
     }
 
@@ -1520,6 +1666,47 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Text(stringResource(Res.string.close))
+                }
+            },
+        )
+    }
+
+    pendingResumeImport?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = { pendingResumeImport = null },
+            title = { Text(stringResource(Res.string.import_resume_existing_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        Res.string.import_resume_existing_message,
+                        prompt.snapshot.playlistTitle,
+                        prompt.snapshot.importedSoFar,
+                        prompt.snapshot.totalSourceTracks,
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingResumeImport = null
+                        pendingImportData = null
+                        showDestinationPicker = false
+                        resumePendingImport(prompt.snapshot)
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(Res.string.import_resume_existing_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingResumeImport = null
+                        startUnifiedImport(prompt.data, prompt.destination, ignoreDuplicate = true)
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(Res.string.import_resume_existing_new_copy))
                 }
             },
         )
@@ -2260,6 +2447,65 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                     }
                 }
             }
+            if (pendingReviewBatches.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.import_pending_reviews_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    pendingReviewBatches.forEach { batch ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = batch.playlistTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text =
+                                        stringResource(
+                                            Res.string.import_pending_reviews_summary,
+                                            batch.entries.size,
+                                        ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TextButton(
+                                        enabled = controlsEnabled,
+                                        onClick = { MetrofyPendingReviewStore.remove(context, batch.id) },
+                                        shapes = ButtonDefaults.shapes(),
+                                    ) {
+                                        Text(stringResource(Res.string.import_pending_discard))
+                                    }
+                                    Button(
+                                        enabled = controlsEnabled,
+                                        onClick = { openReviewBatch = batch },
+                                        shapes = ButtonDefaults.shapes(),
+                                    ) {
+                                        Text(stringResource(Res.string.import_review_title))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             SettingsSubScreenGroup(
                 items =
                     listOf(
@@ -2362,6 +2608,47 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun ImportSummaryRow(
+    label: String,
+    value: Int,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+private fun ImportProgressState.Completed.reviewEntries(): List<PlaylistImportManager.TrackReviewEntry> {
+    val existingKeys = reviewTracks.mapTo(mutableSetOf()) { it.track.matchKey() }
+    val unresolvedEntries =
+        unresolvedTracks
+            .filter { it.matchKey() !in existingKeys }
+            .map { track ->
+                PlaylistImportManager.TrackReviewEntry(
+                    track = track,
+                    confidence = null,
+                    song = null,
+                    score = 0,
+                    playlistId = playlistId,
+                    provider = provider,
+                )
+            }
+    return reviewTracks + unresolvedEntries
 }
 
 private suspend fun Throwable.restoreMessage(): String =

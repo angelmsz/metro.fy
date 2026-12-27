@@ -39,7 +39,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,7 +55,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.metrolist.android.LocalPlaylistAdder
-import com.metrolist.android.playback.AudioCacheManager
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
 import com.metrolist.android.playback.launchSystemEqualizer
@@ -70,7 +68,14 @@ import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.blocked_artists_count
 import com.metrolist.shared.generated.resources.could_not_queue_download
 import com.metrolist.shared.generated.resources.disliked_song
+import com.metrolist.shared.generated.resources.download_cancel_action
+import com.metrolist.shared.generated.resources.download_cancelled
+import com.metrolist.shared.generated.resources.download_desc
 import com.metrolist.shared.generated.resources.download_not_found
+import com.metrolist.shared.generated.resources.download_resume_action
+import com.metrolist.shared.generated.resources.download_retry_action
+import com.metrolist.shared.generated.resources.downloading
+import com.metrolist.shared.generated.resources.downloading_percent
 import com.metrolist.shared.generated.resources.equalizer
 import com.metrolist.shared.generated.resources.music_video_quality_auto
 import com.metrolist.shared.generated.resources.music_video_quality_resolution
@@ -95,8 +100,8 @@ import com.metrolist.shared.generated.resources.unlike
 import com.metrolist.shared.generated.resources.volume
 import com.metrolist.shared.model.previewAspectRatio
 import com.metrolist.shared.playback.LocalPlayerSession
-import com.metrolist.shared.recommendations.SpotifyRecommendationEngine
-import com.metrolist.shared.recommendations.SpotifyTasteExclusions
+import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
+import com.metrolist.shared.recommendations.MetrofyTasteExclusions
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.displayName
@@ -104,6 +109,7 @@ import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.settings.targetHeight
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.components.LocalDownloadedSongIds
 import com.metrolist.shared.ui.components.LocalPlayerAppColorScheme
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.PlayerMenuActionGroup
@@ -128,8 +134,13 @@ import com.metrolist.shared.ui.menu.equalizerMenuAction
 import com.metrolist.shared.ui.menu.rememberDeleteUploadAction
 import com.metrolist.shared.ui.menu.songPrimaryActions
 import com.metrolist.shared.ui.menu.tempoPitchMenuAction
-import com.metrolist.shared.ui.metrofy.LocalSpotifyShareSong
-import com.metrolist.shared.ui.metrofy.SpotifyMediaMenuSheetContent
+import com.metrolist.shared.ui.metrofy.LocalMetrofyShareSong
+import com.metrolist.shared.ui.metrofy.LocalTrackDownloadStates
+import com.metrolist.shared.ui.metrofy.MetrofyMediaMenuSheetContent
+import com.metrolist.shared.ui.metrofy.MetrofySleepTimerSheet
+import com.metrolist.shared.ui.metrofy.TrackDownloadState
+import com.metrolist.shared.ui.metrofy.TrackDownloadStatus
+import com.metrolist.shared.ui.metrofy.resolveTrackDownloadState
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.acceptsInput
 import com.metrolist.shared.ui.navigation.blockInput
@@ -137,6 +148,7 @@ import com.metrolist.shared.ui.navigation.rememberNavigationMotion
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.utils.formatPlaybackSpeed
 import com.metrolist.shared.viewmodels.PlayerViewModel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
@@ -182,7 +194,6 @@ fun PlayerMenu(
     val database: MusicDatabase = koinInject()
     val deleteUploadAction = currentSong?.toSongItem()?.let { rememberDeleteUploadAction(it, database, onDismiss) }
     val downloadManager: SongDownloadManager = koinInject()
-    val audioCacheManager: AudioCacheManager = koinInject()
     val requireDownloadNotifications = rememberDownloadPermissionGate()
 
     val systemEqualizerUnavailable = stringResource(Res.string.system_equalizer_unavailable)
@@ -200,18 +211,33 @@ fun PlayerMenu(
     if (playerSession != null) {
         PopupVisibility(visible = showSleepTimer) {
             val timerState by playerSession.sleepTimerState.collectAsState()
-            SleepTimerDialog(
-                state = timerState,
-                onDismiss = {
-                    showSleepTimer = false
-                    onDismiss()
-                },
-                onStart = playerSession::startSleepTimer,
-                onStopAfterCurrentSong = playerSession::stopAfterCurrentSong,
-                onStopAtEndOfPlaylist = playerSession::stopAtEndOfPlaylist,
-                onCancelTimer = playerSession::cancelSleepTimer,
-            )
+            if (Settings.shared.spotifyUiEnabled) {
+                MetrofySleepTimerSheet(
+                    state = timerState,
+                    onDismiss = {
+                        showSleepTimer = false
+                        onDismiss()
+                    },
+                    onStart = playerSession::startSleepTimer,
+                    onStopAfterCurrentSong = playerSession::stopAfterCurrentSong,
+                    onStopAtEndOfPlaylist = playerSession::stopAtEndOfPlaylist,
+                    onCancelTimer = playerSession::cancelSleepTimer,
+                )
+            } else {
+                SleepTimerDialog(
+                    state = timerState,
+                    onDismiss = {
+                        showSleepTimer = false
+                        onDismiss()
+                    },
+                    onStart = playerSession::startSleepTimer,
+                    onStopAfterCurrentSong = playerSession::stopAfterCurrentSong,
+                    onStopAtEndOfPlaylist = playerSession::stopAtEndOfPlaylist,
+                    onCancelTimer = playerSession::cancelSleepTimer,
+                )
+            }
         }
+        if (showSleepTimer && Settings.shared.spotifyUiEnabled) return
     }
     if (showEqualizer) {
         EqualizerDialog(
@@ -253,62 +279,136 @@ fun PlayerMenu(
     }
     var showVideoResolution by remember { mutableStateOf(false) }
     var downloadRefreshKey by remember { mutableIntStateOf(0) }
-    var isDownloaded by remember(currentSong?.id) { mutableStateOf(false) }
+    val downloadedSongIds = LocalDownloadedSongIds.current
+    val currentSongId = currentSong?.id
+    val isDownloaded by remember(currentSongId, downloadRefreshKey, database) {
+        if (currentSongId == null) flowOf(false) else database.dao().isSongDownloaded(currentSongId)
+    }.collectAsState(initial = currentSongId != null && currentSongId in downloadedSongIds)
+    var awaitingDownloadPermission by remember(currentSongId) { mutableStateOf(false) }
     val isDisliked = currentSong?.id?.let { SongLikeState.isDislikedAsState(it) } ?: false
-
-    LaunchedEffect(currentSong?.id, downloadRefreshKey) {
-        val songId = currentSong?.id
-        isDownloaded =
-            if (songId == null) {
-                false
-            } else {
-                audioCacheManager.isDownloaded(songId, readSpanProbe = true)
-            }
-    }
 
     val artistAction = artistNavigationMenuAction(currentSong?.artists.orEmpty(), onNavigateToArtist, onDismiss)
     if (Settings.shared.spotifyUiEnabled) {
         val songId = currentSong?.id.orEmpty()
-        var isExcluded by remember(songId) { mutableStateOf(SpotifyTasteExclusions.isSongExcluded(songId)) }
+        val activeDownloadStates = LocalTrackDownloadStates.current
+        val downloadCancelledText = stringResource(Res.string.download_cancelled)
+        var isExcluded by remember(songId) { mutableStateOf(MetrofyTasteExclusions.isSongExcluded(songId)) }
         val spotifyDownload =
             currentSong?.toSongItem()?.let { song ->
-                PlayerMenuAction(
-                    icon = if (isDownloaded) MetrolistIcons.Outlined.OfflinePin else MetrolistIcons.Outlined.Download,
-                    title = stringResource(if (isDownloaded) Res.string.remove_download else Res.string.action_download),
-                    onClick = {
-                        if (isDownloaded) {
-                            coroutineScope.launch {
-                                val removed = downloadManager.removeDownload(song)
-                                Toast
-                                    .makeText(
-                                        context,
-                                        getString(if (removed) Res.string.removed_download else Res.string.download_not_found),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                downloadRefreshKey++
-                                onDismiss()
-                            }
-                        } else {
-                            requireDownloadNotifications {
+                val trackDownloadState =
+                    if (isDownloaded) {
+                        TrackDownloadState(TrackDownloadStatus.DOWNLOADED, 1f)
+                    } else {
+                        resolveTrackDownloadState(song.id, downloadedSongIds, activeDownloadStates)
+                    }
+                val downloadProgress = ((trackDownloadState.progress ?: 0f) * 100f).roundToInt().coerceIn(0, 100)
+                val downloadIcon = MetrofyIcons.DownloadCircleOutline
+                when (trackDownloadState.status) {
+                    TrackDownloadStatus.DOWNLOADED -> {
+                        PlayerMenuAction(
+                            icon = MetrofyIcons.DownloadedCircleFilled,
+                            title = stringResource(Res.string.remove_download),
+                            selected = true,
+                            onClick = {
                                 coroutineScope.launch {
-                                    val ok = downloadManager.download(song)
+                                    val removed = downloadManager.removeDownload(song)
                                     Toast
                                         .makeText(
                                             context,
-                                            if (ok) {
-                                                getString(Res.string.queued_song, song.title)
-                                            } else {
-                                                getString(Res.string.could_not_queue_download)
-                                            },
+                                            getString(if (removed) Res.string.removed_download else Res.string.download_not_found),
                                             Toast.LENGTH_SHORT,
                                         ).show()
-                                    if (ok) downloadRefreshKey++
+                                    downloadRefreshKey++
+                                    onDismiss()
                                 }
-                            }
-                            onDismiss()
-                        }
-                    },
-                )
+                            },
+                        )
+                    }
+
+                    TrackDownloadStatus.QUEUED,
+                    TrackDownloadStatus.DOWNLOADING,
+                    -> {
+                        PlayerMenuAction(
+                            icon = downloadIcon,
+                            title =
+                                if (downloadProgress in 1..99) {
+                                    stringResource(
+                                        Res.string.downloading_percent,
+                                        downloadProgress,
+                                        stringResource(Res.string.percent_symbol),
+                                    )
+                                } else {
+                                    stringResource(Res.string.downloading)
+                                },
+                            description = stringResource(Res.string.download_cancel_action),
+                            isLoading = true,
+                            onClick = {
+                                downloadManager.cancel(song)
+                                Toast.makeText(context, downloadCancelledText, Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            },
+                        )
+                    }
+
+                    TrackDownloadStatus.PAUSED -> {
+                        PlayerMenuAction(
+                            icon = downloadIcon,
+                            title = stringResource(Res.string.download_resume_action),
+                            onClick = {
+                                awaitingDownloadPermission = true
+                                requireDownloadNotifications {
+                                    downloadManager.resume(song.id)
+                                    awaitingDownloadPermission = false
+                                    onDismiss()
+                                }
+                            },
+                        )
+                    }
+
+                    TrackDownloadStatus.FAILED -> {
+                        PlayerMenuAction(
+                            icon = downloadIcon,
+                            title = stringResource(Res.string.download_retry_action),
+                            onClick = {
+                                awaitingDownloadPermission = true
+                                requireDownloadNotifications {
+                                    downloadManager.retryFailed(song.id)
+                                    awaitingDownloadPermission = false
+                                    onDismiss()
+                                }
+                            },
+                        )
+                    }
+
+                    TrackDownloadStatus.NOT_DOWNLOADED -> {
+                        PlayerMenuAction(
+                            icon = downloadIcon,
+                            title = stringResource(Res.string.action_download),
+                            description = stringResource(Res.string.download_desc),
+                            onClick = {
+                                awaitingDownloadPermission = true
+                                requireDownloadNotifications {
+                                    coroutineScope.launch {
+                                        val ok = downloadManager.download(song)
+                                        Toast
+                                            .makeText(
+                                                context,
+                                                if (ok) {
+                                                    getString(Res.string.queued_song, song.title)
+                                                } else {
+                                                    getString(Res.string.could_not_queue_download)
+                                                },
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        if (ok) downloadRefreshKey++
+                                    }
+                                    awaitingDownloadPermission = false
+                                    onDismiss()
+                                }
+                            },
+                        )
+                    }
+                }
             }
         val primaryActions =
             buildList {
@@ -330,7 +430,7 @@ fun PlayerMenu(
                                 onDismiss()
                             }
                         },
-                        onShare = LocalSpotifyShareSong.current ?: { playerViewModel.shareSong() },
+                        onShare = LocalMetrofyShareSong.current ?: { playerViewModel.shareSong() },
                         onAltShare = { playerViewModel.copySongLink() },
                     ),
                 )
@@ -390,9 +490,9 @@ fun PlayerMenu(
                                 ),
                             selected = isExcluded,
                             onClick = {
-                                isExcluded = SpotifyTasteExclusions.toggleSongExcluded(songId)
+                                isExcluded = MetrofyTasteExclusions.toggleSongExcluded(songId)
                                 coroutineScope.launch {
-                                    SpotifyRecommendationEngine.default.invalidate()
+                                    MetrofyRecommendationEngine.default.invalidate()
                                     onDismiss()
                                 }
                             },
@@ -411,12 +511,13 @@ fun PlayerMenu(
                 actionGroups = listOf(navigationActions, libraryActions),
             )
         MediaMenuBottomSheet(
-            onDismissRequest = onDismiss,
+            onDismissRequest = { if (!awaitingDownloadPermission) onDismiss() },
             scrollContent = true,
             sheetState = menuSheetState,
             model = spotifyModel,
+            canDismiss = { !awaitingDownloadPermission },
         ) {
-            SpotifyMediaMenuSheetContent(spotifyModel)
+            MetrofyMediaMenuSheetContent(spotifyModel)
         }
         return
     }

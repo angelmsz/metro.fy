@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -41,12 +42,15 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.LocalPlayerImmersiveMode
 import com.metrolist.shared.ui.components.ModalBottomSheet
 import com.metrolist.shared.ui.components.ModalSheetState
 import com.metrolist.shared.ui.components.SheetHeader
 import com.metrolist.shared.ui.components.rememberModalSheetState
+import com.metrolist.shared.ui.metrofy.MetrofyColors
+import com.metrolist.shared.ui.metrofy.MetrofySheetDragHandle
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.android.ui.component.DensityAwareDialog as Dialog
 
@@ -82,7 +86,9 @@ fun AdaptiveModalBottomSheet(
     modifier: Modifier = Modifier,
     sheetState: ModalSheetState = rememberModalSheetState(SheetValue.Hidden),
     sheetMaxWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
-    dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    dragHandle: @Composable (() -> Unit)? = {
+        if (Settings.shared.spotifyUiEnabled) MetrofySheetDragHandle() else BottomSheetDefaults.DragHandle()
+    },
     gesturesEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -102,8 +108,18 @@ fun AdaptiveModalBottomSheet(
                         .fillMaxWidth()
                         .widthIn(max = sheetMaxWidth)
                         .heightIn(max = 640.dp),
-                shape = ComponentShapes.MenuExteriorShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape =
+                    if (Settings.shared.spotifyUiEnabled) {
+                        RoundedCornerShape(16.dp)
+                    } else {
+                        ComponentShapes.MenuExteriorShape
+                    },
+                color =
+                    if (Settings.shared.spotifyUiEnabled) {
+                        MetrofyColors.SheetBackground
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
             ) {
                 Column(
                     modifier =

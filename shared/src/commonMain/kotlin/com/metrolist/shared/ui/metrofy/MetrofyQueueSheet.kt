@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.hours
+import com.metrolist.shared.generated.resources.lock_queue
 import com.metrolist.shared.generated.resources.minutes
 import com.metrolist.shared.generated.resources.more_actions
 import com.metrolist.shared.generated.resources.more_options
@@ -96,12 +98,18 @@ import com.metrolist.shared.generated.resources.queue
 import com.metrolist.shared.generated.resources.queue_loading
 import com.metrolist.shared.generated.resources.queue_move
 import com.metrolist.shared.generated.resources.remove
+import com.metrolist.shared.generated.resources.repeat
+import com.metrolist.shared.generated.resources.repeat_mode_all
+import com.metrolist.shared.generated.resources.repeat_mode_off
+import com.metrolist.shared.generated.resources.repeat_mode_one
 import com.metrolist.shared.generated.resources.shuffle
 import com.metrolist.shared.generated.resources.sleep_timer
 import com.metrolist.shared.generated.resources.sleep_timer_cancel
+import com.metrolist.shared.generated.resources.sleep_timer_end_of_playlist
 import com.metrolist.shared.generated.resources.sleep_timer_end_of_song
 import com.metrolist.shared.generated.resources.sleep_timer_remaining
 import com.metrolist.shared.generated.resources.suggested_tracks
+import com.metrolist.shared.generated.resources.unlock_queue
 import com.metrolist.shared.generated.resources.up_next
 import com.metrolist.shared.model.RadioQueueChip
 import com.metrolist.shared.playback.LocalPlayerSession
@@ -141,7 +149,7 @@ private val QUEUE_SWIPE_SURFACE = Color(0xFF282828)
 private val QUEUE_SWIPE_ICON_IDLE_TINT = Color(0xFFFFFFFF)
 
 @Composable
-fun SpotifyQueueSheet(
+fun MetrofyQueueSheet(
     state: QueueScreenState,
     onEvent: (QueueEvent) -> Unit,
     onDismiss: () -> Unit,
@@ -153,15 +161,17 @@ fun SpotifyQueueSheet(
     backHandlerEnabled: Boolean = true,
     handleDismissalBack: Boolean = true,
     onShowSleepTimer: (() -> Unit)? = null,
-    onOpenAdvancedQueue: () -> Unit = {},
 ) {
     val hapticManager = rememberMetrolistHaptics()
     val playerSession = LocalPlayerSession.current
     val sleepTimerState by playerSession?.sleepTimerState?.collectWhilePlayerActive()
         ?: remember { mutableStateOf(SleepTimerState()) }
     var showSleepTimer by remember { mutableStateOf(false) }
-    val isUnlocked = !Settings.shared.isQueueLocked
+    var showQueueOptions by remember { mutableStateOf(false) }
+    var isQueueLocked by remember { mutableStateOf(Settings.shared.isQueueLocked) }
+    val isUnlocked = !isQueueLocked
     val externalSleepTimer = onShowSleepTimer != null
+    var announceRepeatChange by remember { mutableStateOf(false) }
 
     val currentTrack =
         remember(state.tracks, state.suggestedTracks, state.currentEntryKey) {
@@ -177,28 +187,46 @@ fun SpotifyQueueSheet(
     val canReorder = isUnlocked && canControlPlayback && reorderEnabled
     val navigationBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val timerOpen = !externalSleepTimer && showSleepTimer && playerSession != null
-    val swipeFeedback = rememberSpotifySwipeFeedback()
+    val swipeFeedback = rememberMetrofySwipeFeedback()
     val playNextLabel = stringResource(Res.string.play_next)
+    val repeatModeLabel =
+        stringResource(
+            when (state.repeatMode) {
+                1 -> Res.string.repeat_mode_one
+                2 -> Res.string.repeat_mode_all
+                else -> Res.string.repeat_mode_off
+            },
+        )
 
     LaunchedEffect(listState) {
         listState.scrollToItem(0)
     }
 
-    NavigationBackHandler(enabled = backHandlerEnabled && (timerOpen || handleDismissalBack)) {
-        if (timerOpen) {
-            showSleepTimer = false
-        } else {
-            onDismiss()
+    LaunchedEffect(state.repeatMode) {
+        if (announceRepeatChange) {
+            announceRepeatChange = false
+            swipeFeedback.show(repeatModeLabel)
+        }
+    }
+
+    NavigationBackHandler(
+        enabled = backHandlerEnabled && (showQueueOptions || timerOpen || handleDismissalBack),
+    ) {
+        when {
+            showQueueOptions -> showQueueOptions = false
+            timerOpen -> showSleepTimer = false
+            else -> onDismiss()
         }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
         if (timerOpen && playerSession != null) {
-            SpotifySleepTimerSheet(
+            MetrofySleepTimerSheet(
                 state = sleepTimerState,
                 onDismiss = { showSleepTimer = false },
                 onStart = playerSession::startSleepTimer,
                 onStopAfterCurrentSong = playerSession::stopAfterCurrentSong,
+                onStopAtEndOfPlaylist = playerSession::stopAtEndOfPlaylist,
                 onCancelTimer = playerSession::cancelSleepTimer,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -227,8 +255,8 @@ fun SpotifyQueueSheet(
                             onClick = {},
                         ),
                 shape = queueSheetShape,
-                color = SpotifyColors.SheetBackground,
-                contentColor = SpotifyColors.TextPrimary,
+                color = MetrofyColors.SheetBackground,
+                contentColor = MetrofyColors.TextPrimary,
             ) {
                 Column(
                     modifier =
@@ -240,7 +268,7 @@ fun SpotifyQueueSheet(
                                 ),
                             ),
                 ) {
-                    SpotifyQueueSheetHandle()
+                    MetrofyQueueSheetHandle()
 
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
@@ -249,7 +277,7 @@ fun SpotifyQueueSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(Res.string.queue),
-                                color = SpotifyColors.TextPrimary,
+                                color = MetrofyColors.TextPrimary,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.4).sp,
@@ -260,7 +288,7 @@ fun SpotifyQueueSheet(
                             if (originName != null) {
                                 Text(
                                     text = listOf(stringResource(Res.string.now_playing), originName).joinToString(" "),
-                                    color = SpotifyColors.TextSecondary,
+                                    color = MetrofyColors.TextSecondary,
                                     fontSize = 14.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -268,11 +296,11 @@ fun SpotifyQueueSheet(
                                 )
                             }
                         }
-                        SpotifyIconButton(
+                        MetrofyIconButton(
                             icon = MetrolistIcons.Outlined.Tune,
                             contentDescription = stringResource(Res.string.more_actions),
-                            onClick = onOpenAdvancedQueue,
-                            tint = SpotifyColors.TextSecondary,
+                            onClick = { showQueueOptions = true },
+                            tint = MetrofyColors.TextSecondary,
                             iconSize = 22.dp,
                         )
                     }
@@ -289,7 +317,7 @@ fun SpotifyQueueSheet(
                     }
 
                     if (currentTrack != null) {
-                        SpotifyCurrentTrackRow(
+                        MetrofyCurrentTrackRow(
                             track = currentTrack,
                             isPlaying = state.isPlaying,
                             canControlPlayback = canControlPlayback,
@@ -311,13 +339,13 @@ fun SpotifyQueueSheet(
                                 Icon(
                                     imageVector = MetrofyIcons.Shuffle,
                                     contentDescription = null,
-                                    tint = SpotifyColors.TextSecondary,
+                                    tint = MetrofyColors.TextSecondary,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
                             Text(
                                 text = stringResource(if (state.isShuffleOn) Res.string.shuffle else Res.string.up_next),
-                                color = SpotifyColors.TextPrimary,
+                                color = MetrofyColors.TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -330,7 +358,7 @@ fun SpotifyQueueSheet(
                         rememberReorderableLazyListState(listState) { from, to ->
                             val fromTrack = allTracks.firstOrNull { it.uniqueKey == from.key }
                             val toTrack = state.tracks.firstOrNull { it.uniqueKey == to.key }
-                            if (!Settings.shared.isQueueLocked && fromTrack != null && toTrack != null) {
+                            if (isUnlocked && fromTrack != null && toTrack != null) {
                                 // Keep the viewport at its current index and offset while row keys move.
                                 listState.requestScrollToItem(
                                     listState.firstVisibleItemIndex,
@@ -396,7 +424,7 @@ fun SpotifyQueueSheet(
                                                 upcomingIndex > 0 &&
                                                 firstUpcoming != null &&
                                                 firstUpcoming.entryKey != track.entryKey
-                                        SpotifyQueueTrackRow(
+                                        MetrofyQueueTrackRow(
                                             track = track,
                                             canControlPlayback = canControlPlayback,
                                             showDragHandle = isUnlocked && track.canRemove && canControlPlayback,
@@ -426,7 +454,7 @@ fun SpotifyQueueSheet(
                                     item(key = "spotify-queue-suggested-heading", contentType = "heading") {
                                         Text(
                                             text = stringResource(Res.string.suggested_tracks),
-                                            color = SpotifyColors.TextSecondary,
+                                            color = MetrofyColors.TextSecondary,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
                                             modifier =
@@ -440,7 +468,7 @@ fun SpotifyQueueSheet(
                                         key = { it.uniqueKey },
                                         contentType = { "spotify-queue-suggested-track" },
                                     ) { track ->
-                                        SpotifyQueueTrackRow(
+                                        MetrofyQueueTrackRow(
                                             track = track,
                                             canControlPlayback = canControlPlayback,
                                             showDragHandle = false,
@@ -454,12 +482,17 @@ fun SpotifyQueueSheet(
                         }
                     }
 
-                    SpotifyQueueFooter(
+                    MetrofyQueueFooter(
                         isShuffleOn = state.isShuffleOn,
+                        repeatMode = state.repeatMode,
                         sleepTimerState = sleepTimerState,
                         canControlPlayback = canControlPlayback,
                         timerEnabled = playerSession != null || externalSleepTimer,
                         onToggleShuffle = { onEvent(QueueEvent.ToggleShuffle) },
+                        onCycleRepeat = {
+                            announceRepeatChange = true
+                            onEvent(QueueEvent.CycleRepeat)
+                        },
                         onShowSleepTimer = {
                             val callback = onShowSleepTimer
                             if (callback != null) {
@@ -472,7 +505,37 @@ fun SpotifyQueueSheet(
                 }
             }
 
-            SpotifySwipeFeedbackBanner(
+            if (showQueueOptions) {
+                MetrofyQueueOptionsSheet(
+                    repeatMode = state.repeatMode,
+                    isShuffleOn = state.isShuffleOn,
+                    isQueueLocked = isQueueLocked,
+                    sleepTimerState = sleepTimerState,
+                    canControlPlayback = canControlPlayback,
+                    onCycleRepeat = {
+                        announceRepeatChange = true
+                        onEvent(QueueEvent.CycleRepeat)
+                    },
+                    onToggleShuffle = { onEvent(QueueEvent.ToggleShuffle) },
+                    onToggleQueueLock = {
+                        val nextLocked = !isQueueLocked
+                        isQueueLocked = nextLocked
+                        Settings.shared.isQueueLocked = nextLocked
+                    },
+                    onShowSleepTimer = {
+                        showQueueOptions = false
+                        val callback = onShowSleepTimer
+                        if (callback != null) {
+                            callback()
+                        } else if (playerSession != null) {
+                            showSleepTimer = true
+                        }
+                    },
+                    onDismiss = { showQueueOptions = false },
+                )
+            }
+
+            MetrofySwipeFeedbackBanner(
                 state = swipeFeedback,
                 modifier =
                     Modifier
@@ -493,7 +556,7 @@ fun SpotifyQueueSheet(
 }
 
 @Composable
-private fun SpotifyQueueSheetHandle() {
+private fun MetrofyQueueSheetHandle() {
     Box(
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
         contentAlignment = Alignment.Center,
@@ -503,13 +566,13 @@ private fun SpotifyQueueSheetHandle() {
                 Modifier
                     .size(width = 36.dp, height = 4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(SpotifyColors.SheetHandle),
+                    .background(MetrofyColors.SheetHandle),
         )
     }
 }
 
 @Composable
-private fun SpotifyCurrentTrackRow(
+private fun MetrofyCurrentTrackRow(
     track: QueueTrack,
     isPlaying: Boolean,
     canControlPlayback: Boolean,
@@ -535,7 +598,7 @@ private fun SpotifyCurrentTrackRow(
                 ).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SpotifyArtwork(
+        MetrofyArtwork(
             url = track.thumbnailUrl,
             modifier = Modifier.size(56.dp),
             shape = queueArtworkShape,
@@ -547,13 +610,13 @@ private fun SpotifyCurrentTrackRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SpotifyNowPlayingBars(
+                MetrofyNowPlayingBars(
                     isPlaying = isPlaying,
-                    color = SpotifyColors.Accent,
+                    color = MetrofyColors.Accent,
                 )
                 Text(
                     text = track.title,
-                    color = if (isPlaying) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                    color = if (isPlaying) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -564,10 +627,10 @@ private fun SpotifyCurrentTrackRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (track.isExplicit) SpotifyExplicitBadge()
+                if (track.isExplicit) MetrofyExplicitBadge()
                 Text(
                     text = track.artist,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -575,12 +638,12 @@ private fun SpotifyCurrentTrackRow(
             }
         }
         Spacer(Modifier.width(8.dp))
-        SpotifyCircleButton(
+        MetrofyCircleButton(
             icon = if (isPlaying) MetrofyIcons.Pause else MetrofyIcons.Play,
             contentDescription = stringResource(if (isPlaying) Res.string.pause else Res.string.play),
             onClick = onTogglePlayPause,
             background = Color.White,
-            tint = SpotifyColors.OnAccent,
+            tint = MetrofyColors.OnAccent,
             size = 40.dp,
             iconSize = 20.dp,
             enabled = canControlPlayback,
@@ -589,7 +652,7 @@ private fun SpotifyCurrentTrackRow(
 }
 
 @Composable
-private fun SpotifyQueueTrackRow(
+private fun MetrofyQueueTrackRow(
     track: QueueTrack,
     canControlPlayback: Boolean,
     showDragHandle: Boolean,
@@ -640,7 +703,7 @@ private fun SpotifyQueueTrackRow(
     val crossedThreshold = absOffset >= thresholdPx
     val revealWidth = with(density) { absOffset.toDp() }
     val swipingRight = currentOffset > 0f
-    val swipeAccent = if (swipingRight) SpotifyColors.Accent else SpotifyColors.Negative
+    val swipeAccent = if (swipingRight) MetrofyColors.Accent else MetrofyColors.Negative
 
     val swipeBackground by
         animateColorAsState(
@@ -657,7 +720,7 @@ private fun SpotifyQueueTrackRow(
         animateColorAsState(
             targetValue =
                 if (crossedThreshold) {
-                    if (swipingRight) SpotifyColors.OnAccent else Color.White
+                    if (swipingRight) MetrofyColors.OnAccent else Color.White
                 } else {
                     QUEUE_SWIPE_ICON_IDLE_TINT
                 },
@@ -674,7 +737,7 @@ private fun SpotifyQueueTrackRow(
 
     val rowBackground by
         animateColorAsState(
-            targetValue = if (isDragging) SpotifyColors.Elevated else SpotifyColors.SheetBackground,
+            targetValue = if (isDragging) MetrofyColors.Elevated else MetrofyColors.SheetBackground,
             animationSpec = tween(140),
             label = "queueRowDragBackground",
         )
@@ -817,7 +880,7 @@ private fun SpotifyQueueTrackRow(
                         ).padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SpotifyArtwork(
+                MetrofyArtwork(
                     url = track.thumbnailUrl,
                     modifier = Modifier.size(48.dp),
                     shape = queueArtworkShape,
@@ -827,7 +890,7 @@ private fun SpotifyQueueTrackRow(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        color = SpotifyColors.TextPrimary,
+                        color = MetrofyColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -837,10 +900,10 @@ private fun SpotifyQueueTrackRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        if (track.isExplicit) SpotifyExplicitBadge()
+                        if (track.isExplicit) MetrofyExplicitBadge()
                         Text(
                             text = track.artist,
-                            color = SpotifyColors.TextSecondary,
+                            color = MetrofyColors.TextSecondary,
                             fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -860,7 +923,7 @@ private fun SpotifyQueueTrackRow(
                     Icon(
                         imageVector = MetrolistIcons.Outlined.DragHandle,
                         contentDescription = null,
-                        tint = SpotifyColors.TextSecondary,
+                        tint = MetrofyColors.TextSecondary,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -961,12 +1024,14 @@ private fun queueResistedSwipeOffset(
 }
 
 @Composable
-private fun SpotifyQueueFooter(
+private fun MetrofyQueueFooter(
     isShuffleOn: Boolean,
+    repeatMode: Int,
     sleepTimerState: SleepTimerState,
     canControlPlayback: Boolean,
     timerEnabled: Boolean,
     onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onShowSleepTimer: () -> Unit,
 ) {
     val hapticManager = rememberMetrolistHaptics()
@@ -974,11 +1039,12 @@ private fun SpotifyQueueFooter(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .height(IntrinsicSize.Max)
                 .padding(horizontal = 16.dp, vertical = 10.dp)
                 .navigationBarsPadding(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SpotifyQueueFooterButton(
+        MetrofyQueueFooterButton(
             icon = MetrofyIcons.Shuffle,
             label = stringResource(Res.string.shuffle),
             contentDescription = stringResource(Res.string.shuffle),
@@ -990,7 +1056,33 @@ private fun SpotifyQueueFooter(
             },
             modifier = Modifier.weight(1f),
         )
-        SpotifyQueueFooterButton(
+        MetrofyQueueFooterButton(
+            icon = if (repeatMode == 1) MetrofyIcons.RepeatOne else MetrofyIcons.Repeat,
+            label =
+                stringResource(
+                    when (repeatMode) {
+                        1 -> Res.string.repeat_mode_one
+                        2 -> Res.string.repeat_mode_all
+                        else -> Res.string.repeat
+                    },
+                ),
+            contentDescription =
+                stringResource(
+                    when (repeatMode) {
+                        1 -> Res.string.repeat_mode_one
+                        2 -> Res.string.repeat_mode_all
+                        else -> Res.string.repeat_mode_off
+                    },
+                ),
+            active = repeatMode != 0,
+            enabled = canControlPlayback,
+            onClick = {
+                hapticManager.perform(HapticEvent.PRESS)
+                onCycleRepeat()
+            },
+            modifier = Modifier.weight(1f),
+        )
+        MetrofyQueueFooterButton(
             icon = MetrofyIcons.SleepTimer,
             label = stringResource(Res.string.sleep_timer),
             contentDescription = sleepTimerContentDescription(sleepTimerState),
@@ -1006,7 +1098,186 @@ private fun SpotifyQueueFooter(
 }
 
 @Composable
-private fun SpotifyQueueFooterButton(
+private fun MetrofyQueueOptionsSheet(
+    repeatMode: Int,
+    isShuffleOn: Boolean,
+    isQueueLocked: Boolean,
+    sleepTimerState: SleepTimerState,
+    canControlPlayback: Boolean,
+    onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onToggleQueueLock: () -> Unit,
+    onShowSleepTimer: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hapticManager = rememberMetrolistHaptics()
+    val repeatStateText =
+        stringResource(
+            when (repeatMode) {
+                1 -> Res.string.repeat_mode_one
+                2 -> Res.string.repeat_mode_all
+                else -> Res.string.repeat_mode_off
+            },
+        )
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+        )
+        Surface(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            shape = queueSheetShape,
+            color = MetrofyColors.SheetBackground,
+            contentColor = MetrofyColors.TextPrimary,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                            ),
+                        ).navigationBarsPadding(),
+            ) {
+                MetrofyQueueSheetHandle()
+                Text(
+                    text = stringResource(Res.string.queue),
+                    color = MetrofyColors.TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = MetrofyColors.Divider)
+                MetrofyQueueOptionRow(
+                    icon = if (repeatMode == 1) MetrofyIcons.RepeatOne else MetrofyIcons.Repeat,
+                    title = stringResource(Res.string.repeat),
+                    trailingText = repeatStateText,
+                    trailingTextColor = if (repeatMode != 0) MetrofyColors.Accent else MetrofyColors.TextSecondary,
+                    enabled = canControlPlayback,
+                    onClick = {
+                        hapticManager.perform(HapticEvent.PRESS)
+                        onCycleRepeat()
+                    },
+                )
+                MetrofyQueueOptionRow(
+                    icon = MetrofyIcons.Shuffle,
+                    title = stringResource(Res.string.shuffle),
+                    iconTint = if (isShuffleOn) MetrofyColors.Accent else MetrofyColors.TextPrimary,
+                    trailingIcon = if (isShuffleOn) MetrofyIcons.CheckMark else null,
+                    enabled = canControlPlayback,
+                    onClick = {
+                        hapticManager.perform(HapticEvent.PRESS)
+                        onToggleShuffle()
+                    },
+                )
+                MetrofyQueueOptionRow(
+                    icon = if (isQueueLocked) MetrolistIcons.Rounded.LockOpen else MetrolistIcons.Rounded.Lock,
+                    title = stringResource(if (isQueueLocked) Res.string.unlock_queue else Res.string.lock_queue),
+                    onClick = {
+                        hapticManager.perform(HapticEvent.PRESS)
+                        onToggleQueueLock()
+                    },
+                )
+                MetrofyQueueOptionRow(
+                    icon = MetrofyIcons.SleepTimer,
+                    title = stringResource(Res.string.sleep_timer),
+                    trailingText =
+                        if (sleepTimerState.isActive) {
+                            stringResource(
+                                Res.string.sleep_timer_remaining,
+                                formatSleepTimerRemaining(sleepTimerState.remainingMs),
+                            )
+                        } else {
+                            null
+                        },
+                    trailingTextColor = if (sleepTimerState.isActive) MetrofyColors.Accent else MetrofyColors.TextSecondary,
+                    onClick = {
+                        hapticManager.perform(HapticEvent.PRESS)
+                        onShowSleepTimer()
+                    },
+                )
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetrofyQueueOptionRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    iconTint: Color = MetrofyColors.TextPrimary,
+    trailingText: String? = null,
+    trailingTextColor: Color = MetrofyColors.TextSecondary,
+    trailingIcon: ImageVector? = null,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clickable(enabled = enabled, onClick = onClick)
+                .height(52.dp)
+                .padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = title,
+            color = MetrofyColors.TextPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailingText != null) {
+            Text(
+                text = trailingText,
+                color = trailingTextColor,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailingIcon != null) {
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = MetrofyColors.Accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetrofyQueueFooterButton(
     icon: ImageVector,
     label: String,
     contentDescription: String,
@@ -1017,27 +1288,31 @@ private fun SpotifyQueueFooterButton(
 ) {
     val background by
         animateColorAsState(
-            targetValue = if (active) SpotifyColors.Accent.copy(alpha = 0.18f) else SpotifyColors.Elevated,
+            targetValue = if (active) MetrofyColors.Accent.copy(alpha = 0.18f) else MetrofyColors.Elevated,
             animationSpec = tween(160),
             label = "queueFooterBackground",
         )
     val content by
         animateColorAsState(
-            targetValue = if (active) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+            targetValue = if (active) MetrofyColors.Accent else MetrofyColors.TextPrimary,
             animationSpec = tween(160),
             label = "queueFooterContent",
         )
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(58.dp).semantics { this.contentDescription = contentDescription },
+        modifier =
+            modifier
+                .fillMaxHeight()
+                .heightIn(min = 64.dp)
+                .semantics { this.contentDescription = contentDescription },
         shape = RoundedCornerShape(10.dp),
         color = background,
         contentColor = content,
-        border = if (active) BorderStroke(1.dp, SpotifyColors.Accent.copy(alpha = 0.6f)) else null,
+        border = if (active) BorderStroke(1.dp, MetrofyColors.Accent.copy(alpha = 0.6f)) else null,
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -1049,28 +1324,32 @@ private fun SpotifyQueueFooterButton(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = label,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
     }
 }
 
 @Composable
-fun SpotifySleepTimerSheet(
+fun MetrofySleepTimerSheet(
     state: SleepTimerState,
     onDismiss: () -> Unit,
     onStart: (durationMs: Long, fadeOut: Boolean, finishCurrentSong: Boolean) -> Unit,
     onStopAfterCurrentSong: (fadeOut: Boolean) -> Unit,
     onCancelTimer: () -> Unit,
     modifier: Modifier = Modifier,
+    onStopAtEndOfPlaylist: ((fadeOut: Boolean) -> Unit)? = null,
 ) {
     val defaults = remember { Settings.shared.sleepTimerDefaults }
     val hapticManager = rememberMetrolistHaptics()
     val minuteOptions = remember { listOf(5, 10, 15, 30, 45, 60) }
+
+    NavigationBackHandler(enabled = true) { onDismiss() }
 
     Box(modifier = modifier.fillMaxSize()) {
         Box(
@@ -1097,8 +1376,8 @@ fun SpotifySleepTimerSheet(
                         onClick = {},
                     ),
             shape = queueSheetShape,
-            color = SpotifyColors.SheetBackground,
-            contentColor = SpotifyColors.TextPrimary,
+            color = MetrofyColors.SheetBackground,
+            contentColor = MetrofyColors.TextPrimary,
         ) {
             Column(
                 modifier =
@@ -1110,10 +1389,10 @@ fun SpotifySleepTimerSheet(
                             ),
                         ),
             ) {
-                SpotifyQueueSheetHandle()
+                MetrofyQueueSheetHandle()
                 Text(
                     text = stringResource(Res.string.sleep_timer),
-                    color = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
@@ -1124,14 +1403,14 @@ fun SpotifySleepTimerSheet(
                 if (state.isActive) {
                     Text(
                         text = stringResource(Res.string.sleep_timer_remaining, formatSleepTimerRemaining(state.remainingMs)),
-                        color = SpotifyColors.TextSecondary,
+                        color = MetrofyColors.TextSecondary,
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp),
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                HorizontalDivider(thickness = 0.5.dp, color = SpotifyColors.Divider)
+                HorizontalDivider(thickness = 0.5.dp, color = MetrofyColors.Divider)
                 Column(
                     modifier =
                         Modifier
@@ -1147,7 +1426,7 @@ fun SpotifySleepTimerSheet(
                             } else {
                                 pluralStringResource(Res.plurals.minutes, minutes, minutes)
                             }
-                        SpotifySleepTimerOption(
+                        MetrofySleepTimerOption(
                             label = label,
                             onClick = {
                                 hapticManager.perform(HapticEvent.PRESS)
@@ -1156,7 +1435,7 @@ fun SpotifySleepTimerSheet(
                             },
                         )
                     }
-                    SpotifySleepTimerOption(
+                    MetrofySleepTimerOption(
                         label = stringResource(Res.string.sleep_timer_end_of_song),
                         onClick = {
                             hapticManager.perform(HapticEvent.PRESS)
@@ -1164,9 +1443,19 @@ fun SpotifySleepTimerSheet(
                             onDismiss()
                         },
                     )
+                    if (onStopAtEndOfPlaylist != null) {
+                        MetrofySleepTimerOption(
+                            label = stringResource(Res.string.sleep_timer_end_of_playlist),
+                            onClick = {
+                                hapticManager.perform(HapticEvent.PRESS)
+                                onStopAtEndOfPlaylist(defaults.fadeOut)
+                                onDismiss()
+                            },
+                        )
+                    }
                     if (state.isActive) {
-                        HorizontalDivider(thickness = 0.5.dp, color = SpotifyColors.Divider)
-                        SpotifySleepTimerOption(
+                        HorizontalDivider(thickness = 0.5.dp, color = MetrofyColors.Divider)
+                        MetrofySleepTimerOption(
                             label = stringResource(Res.string.sleep_timer_cancel),
                             onClick = {
                                 hapticManager.perform(HapticEvent.PRESS)
@@ -1182,7 +1471,7 @@ fun SpotifySleepTimerSheet(
 }
 
 @Composable
-private fun SpotifySleepTimerOption(
+private fun MetrofySleepTimerOption(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1198,7 +1487,7 @@ private fun SpotifySleepTimerOption(
     ) {
         Text(
             text = label,
-            color = SpotifyColors.TextPrimary,
+            color = MetrofyColors.TextPrimary,
             fontSize = 17.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

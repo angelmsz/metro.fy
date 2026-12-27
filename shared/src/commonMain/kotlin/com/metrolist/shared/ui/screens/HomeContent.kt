@@ -114,7 +114,7 @@ import com.metrolist.shared.ui.components.YTGridItem
 import com.metrolist.shared.ui.components.YTListItem
 import com.metrolist.shared.ui.components.carouselArtworkShape
 import com.metrolist.shared.ui.components.rememberItemPlayback
-import com.metrolist.shared.ui.metrofy.SpotifyHomeContent
+import com.metrolist.shared.ui.metrofy.MetrofyHomeContent
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.ContentMaxWidth
 import com.metrolist.shared.ui.navigation.prefersHorizontalShelves
@@ -229,7 +229,7 @@ fun HomeContent(
     onProfileClick: (() -> Unit)? = null,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyHomeContent(
+        MetrofyHomeContent(
             uiState = uiState,
             text = text,
             onItemClick = onItemClick,

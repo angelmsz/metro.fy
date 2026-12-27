@@ -76,7 +76,7 @@ import kotlin.math.abs
 import com.metrolist.shared.model.previewThumbnailUrl as songPreviewThumbnailUrl
 
 @Composable
-fun SpotifyMiniPlayerContent(
+fun MetrofyMiniPlayerContent(
     song: SongItem,
     isPlaying: Boolean,
     isLoading: Boolean,
@@ -92,21 +92,21 @@ fun SpotifyMiniPlayerContent(
     nextSong: SongItem? = null,
 ) {
     val artworkUrl = song.songPreviewThumbnailUrl
-    val seed = rememberArtworkSeedColor(artworkUrl) ?: SpotifyColors.Elevated
+    val seed = rememberArtworkSeedColor(artworkUrl) ?: MetrofyColors.Elevated
     val startColor by animateColorAsState(
         targetValue = remember(seed) { lerp(seed, Color.Black, 0.56f) },
         animationSpec = tween(280),
         label = "miniTintStart",
     )
     val endColor by animateColorAsState(
-        targetValue = remember(seed) { lerp(seed, SpotifyColors.Surface, 0.72f) },
+        targetValue = remember(seed) { lerp(seed, MetrofyColors.Surface, 0.72f) },
         animationSpec = tween(280),
         label = "miniTintEnd",
     )
     val colors = remember(startColor, endColor) { listOf(startColor, endColor) }
     val isSavedInLibrary = rememberIsSongSavedInLibrary(songId = song.id, isLiked = isLiked)
     var showSavedInSheet by remember(song.id) { mutableStateOf(false) }
-    val feedbackState = rememberSpotifySwipeFeedback()
+    val feedbackState = rememberMetrofySwipeFeedback()
     val addedToLikedLabel = stringResource(Res.string.spotify_added_to_liked_songs)
     val changeLabel = stringResource(Res.string.edit)
     val changesSavedLabel = stringResource(Res.string.saved)
@@ -118,7 +118,7 @@ fun SpotifyMiniPlayerContent(
     var showDeviceConnectSheet by remember { mutableStateOf(false) }
     val openCastDialog = playerPlatform.rememberCastDialogLauncher { showDeviceConnectSheet = true }
     val showCastButton = !isGuest && playerPlatform.supportsCasting && Settings.shared.isPlayerCastButtonVisible
-    val openIntegrations = LocalSpotifyOpenIntegrations.current
+    val openIntegrations = LocalMetrofyOpenIntegrations.current
 
     Box(
         modifier =
@@ -140,7 +140,7 @@ fun SpotifyMiniPlayerContent(
                 label = "miniArtwork",
                 modifier = Modifier.size(40.dp),
             ) { displayedArtworkUrl ->
-                SpotifyArtwork(
+                MetrofyArtwork(
                     url = displayedArtworkUrl,
                     modifier = Modifier.fillMaxSize(),
                     shape = RoundedCornerShape(4.dp),
@@ -196,12 +196,12 @@ fun SpotifyMiniPlayerContent(
                     Icon(
                         imageVector = MetrofyIcons.ConnectDevices,
                         contentDescription = stringResource(Res.string.cast),
-                        tint = if (castState.isConnected) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                        tint = if (castState.isConnected) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                         modifier = Modifier.size(22.dp),
                     )
                 }
             }
-            SpotifySaveToggleButton(
+            MetrofySaveToggleButton(
                 isSaved = isSavedInLibrary,
                 onClick = {
                     if (isSavedInLibrary) {
@@ -226,7 +226,7 @@ fun SpotifyMiniPlayerContent(
                     Icon(
                         imageVector = if (isPlaying) MetrofyIcons.Pause else MetrofyIcons.Play,
                         contentDescription = stringResource(if (isPlaying) Res.string.pause else Res.string.play),
-                        tint = SpotifyColors.TextPrimary,
+                        tint = MetrofyColors.TextPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -253,13 +253,13 @@ fun SpotifyMiniPlayerContent(
                 offset = IntOffset(0, -bannerOffsetPx),
                 properties = PopupProperties(focusable = false),
             ) {
-                SpotifySwipeFeedbackBanner(state = feedbackState)
+                MetrofySwipeFeedbackBanner(state = feedbackState)
             }
         }
     }
 
     if (showSavedInSheet) {
-        SpotifySavedInSheet(
+        MetrofySavedInSheet(
             song = song,
             onDismiss = { showSavedInSheet = false },
             onSaved = { feedbackState.show(changesSavedLabel) },
@@ -285,7 +285,7 @@ private fun SongMiniInfo(
     Column(modifier = modifier) {
         Text(
             text = song.title,
-            color = SpotifyColors.TextPrimary,
+            color = MetrofyColors.TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -293,7 +293,7 @@ private fun SongMiniInfo(
         )
         Text(
             text = song.artists.displayNames(),
-            color = SpotifyColors.TextSecondary,
+            color = MetrofyColors.TextSecondary,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

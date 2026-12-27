@@ -11,4 +11,4 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * Opens the Metrofy account panel from profile avatars.
  * Null when the Metrofy interface is disabled or the host does not support the panel.
  */
-val LocalSpotifyOpenProfile = staticCompositionLocalOf<(() -> Unit)?> { null }
+val LocalMetrofyOpenProfile = staticCompositionLocalOf<(() -> Unit)?> { null }

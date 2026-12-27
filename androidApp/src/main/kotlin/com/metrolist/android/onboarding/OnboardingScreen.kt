@@ -1,6 +1,7 @@
 package com.metrolist.android.onboarding
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.metrolist.android.MainActivity
 import com.metrolist.android.extensions.findActivity
 import com.metrolist.android.locale.AppLocale
 import com.metrolist.android.locale.rememberAppLanguageChoices
@@ -35,6 +37,10 @@ import com.metrolist.shared.generated.resources.onboarding_crash_reports_descrip
 import com.metrolist.shared.generated.resources.onboarding_crash_reports_title
 import com.metrolist.shared.generated.resources.onboarding_finish_description
 import com.metrolist.shared.generated.resources.onboarding_finish_title
+import com.metrolist.shared.generated.resources.onboarding_import_description
+import com.metrolist.shared.generated.resources.onboarding_import_not_now
+import com.metrolist.shared.generated.resources.onboarding_import_spotify
+import com.metrolist.shared.generated.resources.onboarding_import_title
 import com.metrolist.shared.generated.resources.onboarding_language_lyrics_description
 import com.metrolist.shared.generated.resources.onboarding_library_migrated_description
 import com.metrolist.shared.generated.resources.onboarding_library_migrated_title
@@ -66,6 +72,47 @@ import com.metrolist.shared.ui.settings.SharedSettingsHost
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
+internal fun buildOnboardingPages(
+    hasLegacyInstallation: Boolean,
+    libraryStartedFresh: Boolean,
+    crashReportingAvailable: Boolean,
+): List<OnboardingPage> =
+    buildList {
+        add(OnboardingPage.WELCOME)
+        if (hasLegacyInstallation && !libraryStartedFresh) {
+            add(OnboardingPage.MIGRATION)
+            add(OnboardingPage.MIGRATION_COMPLETE)
+        }
+        if (crashReportingAvailable) add(OnboardingPage.CRASH_REPORTS)
+        add(OnboardingPage.NOTIFICATIONS)
+        add(OnboardingPage.LANGUAGE_LYRICS)
+        add(OnboardingPage.PLAYBACK)
+        if (!hasLegacyInstallation || libraryStartedFresh) add(OnboardingPage.IMPORT_MUSIC)
+        add(OnboardingPage.FINISH)
+    }
+
+internal fun resolveOnboardingCompletionIntent(
+    destination: OnboardingDestination,
+    existingIntent: Intent?,
+): Intent? =
+    when (destination) {
+        OnboardingDestination.HOME -> {
+            existingIntent
+        }
+
+        OnboardingDestination.LOGIN -> {
+            Intent(MainActivity.ACTION_LOGIN)
+        }
+
+        OnboardingDestination.BACKUP_RESTORE -> {
+            Intent(MainActivity.ACTION_BACKUP_RESTORE)
+        }
+
+        OnboardingDestination.IMPORT_SPOTIFY -> {
+            Intent(MainActivity.ACTION_PLAYLIST_IMPORT).putExtra(MainActivity.EXTRA_AUTO_OPEN_SPOTIFY, true)
+        }
+    }
+
 @Composable
 internal fun OnboardingScreen(
     migration: LegacyInstallMigration,
@@ -81,16 +128,11 @@ internal fun OnboardingScreen(
     var libraryStartedFresh by rememberSaveable { mutableStateOf(false) }
     val pages =
         remember(hasLegacyInstallation, libraryStartedFresh) {
-            buildList {
-                add(OnboardingPage.WELCOME)
-                if (hasLegacyInstallation && !libraryStartedFresh) add(OnboardingPage.MIGRATION)
-                if (hasLegacyInstallation && !libraryStartedFresh) add(OnboardingPage.MIGRATION_COMPLETE)
-                if (isAndroidCrashReportingAvailable()) add(OnboardingPage.CRASH_REPORTS)
-                add(OnboardingPage.NOTIFICATIONS)
-                add(OnboardingPage.LANGUAGE_LYRICS)
-                add(OnboardingPage.PLAYBACK)
-                add(OnboardingPage.FINISH)
-            }
+            buildOnboardingPages(
+                hasLegacyInstallation = hasLegacyInstallation,
+                libraryStartedFresh = libraryStartedFresh,
+                crashReportingAvailable = isAndroidCrashReportingAvailable(),
+            )
         }
     var currentPageName by rememberSaveable { mutableStateOf(OnboardingPage.WELCOME.name) }
     var sendCrashReports by rememberSaveable { mutableStateOf(false) }
@@ -176,6 +218,7 @@ internal fun OnboardingScreen(
                     OnboardingPage.NOTIFICATIONS -> MetrolistIcons.Outlined.NotificationsNone
                     OnboardingPage.LANGUAGE_LYRICS -> MetrolistIcons.Outlined.Language
                     OnboardingPage.PLAYBACK -> MetrolistIcons.Outlined.PlayArrow
+                    OnboardingPage.IMPORT_MUSIC -> MetrolistIcons.Outlined.LibraryMusic
                     OnboardingPage.FINISH -> MetrolistIcons.Filled.Check
                 },
             step = index + 1,
@@ -206,6 +249,10 @@ internal fun OnboardingScreen(
                         stringResource(Res.string.continue_action)
                     }
 
+                    OnboardingPage.IMPORT_MUSIC -> {
+                        stringResource(Res.string.onboarding_import_spotify)
+                    }
+
                     OnboardingPage.FINISH -> {
                         stringResource(Res.string.finish)
                     }
@@ -234,6 +281,10 @@ internal fun OnboardingScreen(
 
                     OnboardingPage.LANGUAGE_LYRICS, OnboardingPage.PLAYBACK -> {
                         null
+                    }
+
+                    OnboardingPage.IMPORT_MUSIC -> {
+                        stringResource(Res.string.onboarding_import_not_now)
                     }
 
                     OnboardingPage.FINISH -> {
@@ -273,6 +324,10 @@ internal fun OnboardingScreen(
 
                     OnboardingPage.LANGUAGE_LYRICS, OnboardingPage.PLAYBACK -> {
                         nextPage()
+                    }
+
+                    OnboardingPage.IMPORT_MUSIC -> {
+                        onComplete(sendCrashReports, OnboardingDestination.IMPORT_SPOTIFY)
                     }
 
                     OnboardingPage.FINISH -> {
@@ -325,6 +380,10 @@ internal fun OnboardingScreen(
                         null
                     }
 
+                    OnboardingPage.IMPORT_MUSIC -> {
+                        ({ nextPage() })
+                    }
+
                     OnboardingPage.FINISH -> {
                         null
                     }
@@ -374,6 +433,7 @@ internal fun OnboardingScreen(
                 },
             onLogin = { onComplete(sendCrashReports, OnboardingDestination.LOGIN) },
             onRestore = { onComplete(sendCrashReports, OnboardingDestination.BACKUP_RESTORE) },
+            onImportOtherPlatforms = { onComplete(sendCrashReports, OnboardingDestination.BACKUP_RESTORE) },
         )
     }
 }
@@ -389,6 +449,7 @@ private fun OnboardingPage.title(): String =
             OnboardingPage.NOTIFICATIONS -> Res.string.onboarding_notifications_title
             OnboardingPage.LANGUAGE_LYRICS -> Res.string.settings_localization
             OnboardingPage.PLAYBACK -> Res.string.settings_playback
+            OnboardingPage.IMPORT_MUSIC -> Res.string.onboarding_import_title
             OnboardingPage.FINISH -> Res.string.onboarding_finish_title
         },
     )
@@ -404,6 +465,7 @@ private fun OnboardingPage.description(): String =
             OnboardingPage.NOTIFICATIONS -> Res.string.onboarding_notifications_description
             OnboardingPage.LANGUAGE_LYRICS -> Res.string.onboarding_language_lyrics_description
             OnboardingPage.PLAYBACK -> Res.string.onboarding_playback_description
+            OnboardingPage.IMPORT_MUSIC -> Res.string.onboarding_import_description
             OnboardingPage.FINISH -> Res.string.onboarding_finish_description
         },
     )

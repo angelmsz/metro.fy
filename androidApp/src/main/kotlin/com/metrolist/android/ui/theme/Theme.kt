@@ -39,7 +39,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.FocusOutlineProvider
 import com.metrolist.shared.ui.haptics.MetrolistHapticsProvider
-import com.metrolist.shared.ui.metrofy.SpotifyDarkColorScheme
+import com.metrolist.shared.ui.metrofy.MetrofyDarkColorScheme
 import com.metrolist.shared.ui.theme.DefaultThemeColor
 import com.metrolist.shared.ui.theme.LocalPlayerDarkThemeColorScheme
 import com.metrolist.shared.ui.theme.MetrolistShapes
@@ -70,13 +70,13 @@ fun MetrolistTheme(
 
     val baseColorScheme =
         if (spotifyUi) {
-            SpotifyDarkColorScheme
+            MetrofyDarkColorScheme
         } else {
             rememberAppColorScheme(darkTheme, themeColor, themeColorFromArtwork, dynamicColor)
         }
     val playerDarkColorScheme =
         if (spotifyUi) {
-            SpotifyDarkColorScheme
+            MetrofyDarkColorScheme
         } else if (darkTheme) {
             baseColorScheme
         } else {

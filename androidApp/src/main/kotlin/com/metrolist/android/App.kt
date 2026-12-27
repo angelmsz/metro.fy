@@ -70,6 +70,7 @@ import com.metrolist.shared.db.checkAndroidDatabaseVersion
 import com.metrolist.shared.discord.DiscordTokenStore
 import com.metrolist.shared.equalizer.EqualizerProfiles
 import com.metrolist.shared.playlist.PendingPlaylistAdds
+import com.metrolist.shared.playlistimport.ImportRateLimitController
 import com.metrolist.shared.scrobble.PendingScrobbleStore
 import com.metrolist.shared.scrobble.ScrobbleProvider
 import com.metrolist.shared.scrobble.ScrobbleSessions
@@ -180,6 +181,11 @@ class App :
     override fun onCreate() {
         super.onCreate()
         Timber.plant(AppFailureTree())
+        if (BuildConfig.DEBUG) {
+            ImportRateLimitController.shared.debugBlockLogger = { message ->
+                Timber.tag("MetrofyImport").w(message)
+            }
+        }
         instance = this
         AndroidContextProvider.applicationContext = applicationContext
         val processName = currentProcessName()
@@ -585,6 +591,7 @@ internal fun clearDisabledAndroidIntegrations(
         lastFmFriendsCacheJson = ""
         lastFmArtistCacheJson = ""
         lastFmPhotoCacheJson = "{}"
+        spotifyUiEnabled = true
         flush()
     }
     if (!clearLastFmScrobbles) return

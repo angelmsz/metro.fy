@@ -61,6 +61,7 @@ import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
 import com.metrolist.android.ui.component.SwipeGestureHandler
+import com.metrolist.android.ui.download.rememberCollectionDownloadController
 import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.android.ui.menu.AlbumMenu
 import com.metrolist.android.ui.menu.SongMenu
@@ -95,7 +96,7 @@ import com.metrolist.shared.ui.components.SongSelectionControls
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.metrofy.SpotifyColors
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.screens.AlbumContent
 import com.metrolist.shared.ui.screens.albumContentText
@@ -187,6 +188,17 @@ fun AlbumScreen(
 
     val addToPlaylist = LocalPlaylistAdder.current
     val selection = rememberSelectionState(albumId)
+    val downloadController =
+        rememberCollectionDownloadController(
+            songs = songs,
+            downloadedSongIds = downloadedSongIds,
+            trackedPlaylistId = null,
+            loadAllSongs = viewModel.shared::allSongs,
+            resolveRemovalIds = {
+                val ids = database.dao().albumDownloadIds(albumId).toSet()
+                ids.ifEmpty { songs.mapTo(mutableSetOf()) { it.id } intersect downloadedSongIds }
+            },
+        )
 
     fun occurrenceKey(song: SongItem): String = occurrenceKeys[song] ?: song.id
 
@@ -244,9 +256,9 @@ fun AlbumScreen(
     }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val spotifyUi = Settings.shared.spotifyUiEnabled
-    val showSpotifyScrim = spotifyUi && !isTopBarCollapsed
-    val spotifyScrimModifier =
-        if (showSpotifyScrim) {
+    val showMetrofyScrim = spotifyUi && !isTopBarCollapsed
+    val metrofyScrimModifier =
+        if (showMetrofyScrim) {
             Modifier.drawBehind { drawCircle(color = Color.Black.copy(alpha = 0.35f), radius = 18.dp.toPx()) }
         } else {
             Modifier
@@ -281,13 +293,13 @@ fun AlbumScreen(
             )
         },
         modifier = Modifier.imePadding().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
-        containerColor = if (spotifyUi) SpotifyColors.Background else Color.Transparent,
+        containerColor = if (spotifyUi) MetrofyColors.Background else Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             if (selection.active) {
                 selectionBar()
             } else {
-                val collapsedColor = if (spotifyUi) SpotifyColors.Background else MaterialTheme.colorScheme.surface
+                val collapsedColor = if (spotifyUi) MetrofyColors.Background else MaterialTheme.colorScheme.surface
                 TopAppBar(
                     title = {
                         if (!spotifyUi || isTopBarCollapsed) {
@@ -301,13 +313,13 @@ fun AlbumScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = onBackClick,
-                            modifier = Modifier.tvFocusHighlight(CircleShape).then(spotifyScrimModifier),
+                            modifier = Modifier.tvFocusHighlight(CircleShape).then(metrofyScrimModifier),
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
                                 imageVector = if (spotifyUi) MetrofyIcons.BackArrow else MetrolistIcons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(Res.string.back),
-                                tint = if (spotifyUi) SpotifyColors.TextPrimary else LocalContentColor.current,
+                                tint = if (spotifyUi) MetrofyColors.TextPrimary else LocalContentColor.current,
                             )
                         }
                     },
@@ -317,14 +329,14 @@ fun AlbumScreen(
                                 Modifier
                                     .tvFocusHighlight(CircleShape)
                                     .navigationPopupSource()
-                                    .then(spotifyScrimModifier),
+                                    .then(metrofyScrimModifier),
                             onClick = { showMenu = true },
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
                                 imageVector = if (spotifyUi) MetrofyIcons.MoreVert else MetrolistIcons.Default.MoreVert,
                                 contentDescription = stringResource(Res.string.more_actions),
-                                tint = if (spotifyUi) SpotifyColors.TextPrimary else LocalContentColor.current,
+                                tint = if (spotifyUi) MetrofyColors.TextPrimary else LocalContentColor.current,
                             )
                         }
                     },
@@ -459,6 +471,9 @@ fun AlbumScreen(
                             currentSongId = currentSong?.id,
                             isPlaying = isPlaying,
                             downloadedSongIds = downloadedSongIds,
+                            collectionDownloadState = downloadController.state.takeIf { albumInfo != null },
+                            onCollectionDownloadClick = downloadController.onClick.takeIf { albumInfo != null },
+                            onShare = { context.shareText(ShareUrls.album(info.id)) }.takeIf { albumInfo != null },
                             description = albumPage?.description,
                             otherVersions = albumPage?.otherVersions.orEmpty(),
                             onAlbumClick = onAlbumClick,
@@ -544,4 +559,6 @@ fun AlbumScreen(
             onGoToArtist = onArtistClick,
         )
     }
+
+    downloadController.dialogs()
 }

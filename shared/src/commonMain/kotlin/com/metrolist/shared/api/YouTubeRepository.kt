@@ -100,6 +100,7 @@ import com.metrolist.shared.playlist.PlaylistChanges
 import com.metrolist.shared.playlist.playlistAddMutex
 import com.metrolist.shared.playlist.playlistMutation
 import com.metrolist.shared.playlist.reconcilePlaylistAttempts
+import com.metrolist.shared.playlistimport.buildImportHttpException
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.SongLikeState
@@ -179,6 +180,38 @@ internal suspend inline fun <reified T> HttpResponse.bodyLimited(maxBytes: Int):
         if (T::class == JsonObject::class) decodeYouTubeJson(text) as T else repositoryJson.decodeFromString(text)
     }
 }
+
+private suspend fun HttpResponse.requireImportBrowseResponse(prefix: String) {
+    val contentType = headers[HttpHeaders.ContentType]
+    if (!status.isSuccess() || contentType?.contains("text/html", ignoreCase = true) == true) {
+        runCatching { bodyAsChannel().cancel(null) }
+        throw buildImportHttpException(
+            prefix = prefix,
+            statusCode = status.value,
+            retryAfterHeader = headers[HttpHeaders.RetryAfter],
+            contentType = contentType,
+            location = headers[HttpHeaders.Location],
+            contentLength = headers[HttpHeaders.ContentLength]?.toLongOrNull(),
+        )
+    }
+}
+
+private suspend inline fun <reified T> HttpResponse.bodyLimitedForImportBrowse(prefix: String): T =
+    try {
+        bodyLimited<T>(FEED_RESPONSE_LIMIT)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        throw buildImportHttpException(
+            prefix = prefix,
+            statusCode = status.value,
+            retryAfterHeader = headers[HttpHeaders.RetryAfter],
+            contentType = headers[HttpHeaders.ContentType],
+            location = headers[HttpHeaders.Location],
+            contentLength = headers[HttpHeaders.ContentLength]?.toLongOrNull(),
+            cause = e,
+        )
+    }
 
 data class YouTubeHistoryEntry(
     val song: SongItem,
@@ -2048,22 +2081,6 @@ class YouTubeRepository(
     ): List<SongItem> {
         check(PlaybackNetworkStateStore.current.connected) { "Network unavailable for track resolution" }
         return withContext(responseDecodeDispatcher) {
-            fun browseFailureMessage(
-                prefix: String,
-                status: Int,
-                response: HttpResponse,
-            ): String {
-                val redirectHint =
-                    if (status in 300..399 &&
-                        response.headers[HttpHeaders.Location]?.contains("sorry", ignoreCase = true) == true
-                    ) {
-                        " (sorry redirect)"
-                    } else {
-                        ""
-                    }
-                return "$prefix HTTP $status$redirectHint"
-            }
-
             val client = session.acquireClient()
             val httpResponse =
                 client.browse(
@@ -2071,10 +2088,8 @@ class YouTubeRepository(
                     browseId = albumId,
                     setLogin = false,
                 )
-            check(httpResponse.status.isSuccess()) {
-                browseFailureMessage("Album browse failed with", httpResponse.status.value, httpResponse)
-            }
-            val response = httpResponse.bodyLimited<BrowseResponse>(FEED_RESPONSE_LIMIT)
+            httpResponse.requireImportBrowseResponse("Album browse failed with")
+            val response = httpResponse.bodyLimitedForImportBrowse<BrowseResponse>("Album browse body failed with")
             val albumItem = YouTubeAlbumParser.parseAlbumHeader(response, albumId)?.item
             val secondaryContents =
                 response
@@ -2100,14 +2115,13 @@ class YouTubeRepository(
                             browseId = playlistId.toPlaylistBrowseId(),
                             setLogin = false,
                         )
-                    check(playlistResponse.status.isSuccess()) {
-                        browseFailureMessage(
-                            "Album playlist browse failed with",
-                            playlistResponse.status.value,
-                            playlistResponse,
+                    playlistResponse.requireImportBrowseResponse("Album playlist browse failed with")
+                    val parsed =
+                        parseBrowseResponse(
+                            playlistResponse.bodyLimitedForImportBrowse<BrowseResponse>(
+                                "Album playlist browse body failed with",
+                            ),
                         )
-                    }
-                    val parsed = parseBrowseResponse(playlistResponse.bodyLimited<BrowseResponse>(FEED_RESPONSE_LIMIT))
                     songs = parsed.sections.playlistSongs()
                 }
             }

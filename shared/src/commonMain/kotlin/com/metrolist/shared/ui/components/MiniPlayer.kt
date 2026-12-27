@@ -99,7 +99,7 @@ import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.design.expressive.components.ExpressiveMiniPlayer
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.metrofy.SpotifyMiniPlayerContent
+import com.metrolist.shared.ui.metrofy.MetrofyMiniPlayerContent
 import com.metrolist.shared.ui.theme.getGradientColors
 import com.metrolist.shared.ui.theme.rememberArtworkSeedColor
 import com.metrolist.shared.ui.utils.artworkBlur
@@ -138,14 +138,14 @@ fun MiniPlayer(
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = isActive && lifecycleState == Lifecycle.State.RESUMED
     val marqueeModifier = rememberTrackMarquee(song.id, active, 3_000L)
-    val spotifyProgress = { if (durationMs > 0L) (positionMs().toFloat() / durationMs).coerceIn(0f, 1f) else 0f }
+    val metrofyProgress = { if (durationMs > 0L) (positionMs().toFloat() / durationMs).coerceIn(0f, 1f) else 0f }
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyMiniPlayerContent(
+        MetrofyMiniPlayerContent(
             song = song,
             isPlaying = isPlaying,
             isLoading = isLoading,
             isLiked = isLiked,
-            progress = spotifyProgress,
+            progress = metrofyProgress,
             onTogglePlay = {
                 haptics.toggle(!isPlaying)
                 onTogglePlay()

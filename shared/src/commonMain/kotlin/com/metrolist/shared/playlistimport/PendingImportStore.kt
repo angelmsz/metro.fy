@@ -142,6 +142,30 @@ object PendingImportStore {
 
     fun get(id: String): PendingImportSnapshot? = list().firstOrNull { it.id == id }
 
+    fun findMostAdvancedMatch(
+        sourceImportId: String?,
+        playlistTitle: String,
+    ): PendingImportSnapshot? {
+        val normalizedId = sourceImportId?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedTitle = playlistTitle.trim()
+        return list()
+            .filter { snapshot ->
+                val snapshotSourceId = snapshot.sourceImportId?.trim()?.takeIf { it.isNotEmpty() }
+                if (normalizedId != null && snapshotSourceId != null) {
+                    snapshotSourceId == normalizedId
+                } else {
+                    normalizedTitle.isNotEmpty() &&
+                        snapshot.playlistTitle.trim().equals(normalizedTitle, ignoreCase = true)
+                }
+            }.maxWithOrNull(
+                compareBy<PendingImportSnapshot>(
+                    { it.importedSoFar },
+                    { it.resolvedSoFar },
+                    { it.pausedAtEpochMs },
+                ),
+            )
+    }
+
     fun save(snapshot: PendingImportSnapshot) {
         synchronized(lock) {
             val current = load()

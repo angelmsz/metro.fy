@@ -7,6 +7,7 @@
 
 package com.metrolist.shared.ui.metrofy
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,10 +53,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -67,12 +70,17 @@ import com.metrolist.shared.generated.resources.artist
 import com.metrolist.shared.generated.resources.artists
 import com.metrolist.shared.generated.resources.clear
 import com.metrolist.shared.generated.resources.create_playlist
+import com.metrolist.shared.generated.resources.dismiss
 import com.metrolist.shared.generated.resources.filter_downloaded
 import com.metrolist.shared.generated.resources.filter_library
 import com.metrolist.shared.generated.resources.import_playlist
+import com.metrolist.shared.generated.resources.library_empty_import_description
 import com.metrolist.shared.generated.resources.library_load_failed
 import com.metrolist.shared.generated.resources.liked_songs
 import com.metrolist.shared.generated.resources.more_options
+import com.metrolist.shared.generated.resources.onboarding_import_other_platforms
+import com.metrolist.shared.generated.resources.onboarding_import_spotify
+import com.metrolist.shared.generated.resources.onboarding_import_title
 import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.playlists
 import com.metrolist.shared.generated.resources.profile
@@ -107,7 +115,7 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun SpotifyLibraryContent(
+internal fun MetrofyLibraryContent(
     text: LibraryContentText,
     items: List<YTItem>,
     autoPlaylists: List<LibraryAutoPlaylist>,
@@ -138,10 +146,12 @@ internal fun SpotifyLibraryContent(
     downloadedAlbums: List<AlbumItem>,
     onCreatePlaylist: (() -> Unit)?,
     onImportFromSpotify: (() -> Unit)?,
+    onImportOtherPlatforms: (() -> Unit)? = null,
     onProfileClick: (() -> Unit)? = null,
 ) {
     var showCreateSheet by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
+    var importCardDismissed by remember { mutableStateOf(Settings.shared.dismissedEmptyLibraryImportCard) }
 
     val displayedItems =
         remember(
@@ -199,7 +209,7 @@ internal fun SpotifyLibraryContent(
     val sortType = LibrarySortType.valueOf(sorting.sort.name)
     val availableSortTypes =
         remember(selectedFilter) {
-            LibrarySortType.entries.filter { it.spotifySortAvailable(selectedFilter) }
+            LibrarySortType.entries.filter { it.metrofySortAvailable(selectedFilter) }
         }
 
     LazyVerticalGrid(
@@ -211,7 +221,7 @@ internal fun SpotifyLibraryContent(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item(key = "spotify_library_header", span = { GridItemSpan(maxLineSpan) }) {
-            val openProfile = LocalSpotifyOpenProfile.current ?: onProfileClick
+            val openProfile = LocalMetrofyOpenProfile.current ?: onProfileClick
             Row(
                 modifier =
                     Modifier
@@ -224,8 +234,8 @@ internal fun SpotifyLibraryContent(
                     onClick = { openProfile?.invoke() },
                     enabled = openProfile != null,
                     shape = CircleShape,
-                    color = SpotifyColors.Elevated,
-                    contentColor = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.Elevated,
+                    contentColor = MetrofyColors.TextPrimary,
                     modifier = Modifier.size(36.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -238,7 +248,7 @@ internal fun SpotifyLibraryContent(
                 }
                 Text(
                     text = stringResource(Res.string.filter_library),
-                    color = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.TextPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp,
@@ -250,7 +260,7 @@ internal fun SpotifyLibraryContent(
                     Icon(
                         imageVector = if (isSearchOpen) MetrofyIcons.Close else MetrofyIcons.SearchOutline,
                         contentDescription = stringResource(Res.string.search),
-                        tint = SpotifyColors.TextPrimary,
+                        tint = MetrofyColors.TextPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -259,7 +269,7 @@ internal fun SpotifyLibraryContent(
                         Icon(
                             imageVector = MetrofyIcons.CreatePlus,
                             contentDescription = stringResource(Res.string.create_playlist),
-                            tint = SpotifyColors.TextPrimary,
+                            tint = MetrofyColors.TextPrimary,
                             modifier = Modifier.size(24.dp),
                         )
                     }
@@ -272,8 +282,8 @@ internal fun SpotifyLibraryContent(
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp),
-                    color = SpotifyColors.SearchField,
-                    contentColor = SpotifyColors.SearchFieldText,
+                    color = MetrofyColors.SearchField,
+                    contentColor = MetrofyColors.SearchFieldText,
                 ) {
                     Row(
                         modifier = Modifier.height(44.dp).padding(horizontal = 12.dp),
@@ -283,14 +293,14 @@ internal fun SpotifyLibraryContent(
                         Icon(
                             imageVector = MetrofyIcons.SearchOutline,
                             contentDescription = null,
-                            tint = SpotifyColors.SearchFieldText,
+                            tint = MetrofyColors.SearchFieldText,
                             modifier = Modifier.size(20.dp),
                         )
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (searchQuery.isEmpty()) {
                                 Text(
                                     text = text.searchPlaceholder,
-                                    color = SpotifyColors.SearchFieldHint,
+                                    color = MetrofyColors.SearchFieldHint,
                                     fontSize = 14.sp,
                                     maxLines = 1,
                                     softWrap = false,
@@ -302,8 +312,8 @@ internal fun SpotifyLibraryContent(
                                 onValueChange = onSearchQueryChange,
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                textStyle = TextStyle(color = SpotifyColors.SearchFieldText, fontSize = 14.sp),
-                                cursorBrush = SolidColor(SpotifyColors.Accent),
+                                textStyle = TextStyle(color = MetrofyColors.SearchFieldText, fontSize = 14.sp),
+                                cursorBrush = SolidColor(MetrofyColors.Accent),
                             )
                         }
                         if (searchQuery.isNotEmpty()) {
@@ -314,7 +324,7 @@ internal fun SpotifyLibraryContent(
                                 Icon(
                                     imageVector = MetrofyIcons.Close,
                                     contentDescription = stringResource(Res.string.clear),
-                                    tint = SpotifyColors.SearchFieldText,
+                                    tint = MetrofyColors.SearchFieldText,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -348,19 +358,19 @@ internal fun SpotifyLibraryContent(
                                 Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(SpotifyColors.ChipUnselected)
+                                    .background(MetrofyColors.ChipUnselected)
                                     .clickable { onFilterChange(null) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = MetrofyIcons.Close,
                                 contentDescription = stringResource(Res.string.clear),
-                                tint = SpotifyColors.TextPrimary,
+                                tint = MetrofyColors.TextPrimary,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
                     }
-                    SpotifyLibraryFilterChip(
+                    MetrofyLibraryFilterChip(
                         text = label,
                         selected = selectedFilter == filter,
                         onClick = {
@@ -388,24 +398,24 @@ internal fun SpotifyLibraryContent(
                     Icon(
                         imageVector = MetrofyIcons.SortArrows,
                         contentDescription = null,
-                        tint = SpotifyColors.TextPrimary,
+                        tint = MetrofyColors.TextPrimary,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = text.sortLabels[sortType].orEmpty(),
-                        color = SpotifyColors.TextPrimary,
+                        color = MetrofyColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                SpotifyIconButton(
+                MetrofyIconButton(
                     icon = if (isGridView) MetrofyIcons.ListView else MetrofyIcons.GridView,
                     contentDescription = if (isGridView) text.list else text.grid,
                     onClick = { onGridViewChange(!isGridView) },
                     modifier = Modifier.size(40.dp),
-                    tint = SpotifyColors.TextPrimary,
+                    tint = MetrofyColors.TextPrimary,
                     iconSize = 20.dp,
                 )
             }
@@ -433,11 +443,11 @@ internal fun SpotifyLibraryContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SpotifyLikedSongsCover(size = 64.dp, cornerRadius = 4.dp)
+                    MetrofyLikedSongsCover(size = 64.dp, cornerRadius = 4.dp)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = stringResource(Res.string.liked_songs),
-                            color = SpotifyColors.TextPrimary,
+                            color = MetrofyColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -450,12 +460,12 @@ internal fun SpotifyLibraryContent(
                             Icon(
                                 imageVector = MetrofyIcons.PinFilled,
                                 contentDescription = null,
-                                tint = SpotifyColors.Accent,
+                                tint = MetrofyColors.Accent,
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
                                 text = likedSubtitle,
-                                color = SpotifyColors.TextSecondary,
+                                color = MetrofyColors.TextSecondary,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -475,21 +485,115 @@ internal fun SpotifyLibraryContent(
         } else if (error) {
             item(key = "spotify_library_error", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(Res.string.library_load_failed), color = SpotifyColors.TextSecondary)
+                    Text(stringResource(Res.string.library_load_failed), color = MetrofyColors.TextSecondary)
                     onRetry?.let { retry ->
                         TextButton(onClick = retry) {
-                            Text(stringResource(Res.string.try_again), color = SpotifyColors.TextPrimary)
+                            Text(stringResource(Res.string.try_again), color = MetrofyColors.TextPrimary)
                         }
                     }
                 }
             }
         } else if (displayedItems.isEmpty() && !isLoading) {
             item(key = "spotify_library_empty", span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    text = text.empty,
-                    color = SpotifyColors.TextSecondary,
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                )
+                val spotifyImport = onImportFromSpotify
+                val showImportCard =
+                    items.isEmpty() &&
+                        selectedFilter == null &&
+                        searchQuery.isBlank() &&
+                        !importCardDismissed &&
+                        spotifyImport != null
+                if (showImportCard && spotifyImport != null) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF1F1F1F),
+                        contentColor = MetrofyColors.TextPrimary,
+                        border = BorderStroke(1.dp, MetrofyColors.Divider),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.onboarding_import_title),
+                                    color = MetrofyColors.TextPrimary,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MetrofyIconButton(
+                                    icon = MetrofyIcons.Close,
+                                    contentDescription = stringResource(Res.string.dismiss),
+                                    onClick = {
+                                        importCardDismissed = true
+                                        Settings.shared.dismissedEmptyLibraryImportCard = true
+                                    },
+                                    tint = MetrofyColors.TextSecondary,
+                                    iconSize = 20.dp,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(Res.string.library_empty_import_description),
+                                color = MetrofyColors.TextSecondary,
+                                fontSize = 14.sp,
+                            )
+                            Surface(
+                                onClick = spotifyImport,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                                shape = CircleShape,
+                                color = MetrofyColors.Accent,
+                                contentColor = MetrofyColors.OnAccent,
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.onboarding_import_spotify),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                            val otherPlatformsImport = onImportOtherPlatforms
+                            if (otherPlatformsImport != null) {
+                                Surface(
+                                    onClick = otherPlatformsImport,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                                    shape = CircleShape,
+                                    color = MetrofyColors.Elevated,
+                                    contentColor = MetrofyColors.TextPrimary,
+                                ) {
+                                    Box(
+                                        modifier =
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = stringResource(Res.string.onboarding_import_other_platforms),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = text.empty,
+                        color = MetrofyColors.TextSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    )
+                }
             }
         }
 
@@ -504,7 +608,7 @@ internal fun SpotifyLibraryContent(
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(8.dp),
                     ) {
-                        SpotifyArtwork(
+                        MetrofyArtwork(
                             url = item.displayThumbnailUrl,
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f),
                             shape = if (item is ArtistItem) CircleShape else RoundedCornerShape(4.dp),
@@ -513,17 +617,17 @@ internal fun SpotifyLibraryContent(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = item.displayTitle,
-                            color = SpotifyColors.TextPrimary,
+                            color = MetrofyColors.TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val subtitle = item.spotifyLibrarySubtitle()
+                        val subtitle = item.metrofyLibrarySubtitle()
                         if (subtitle.isNotBlank()) {
                             Text(
                                 text = subtitle,
-                                color = SpotifyColors.TextSecondary,
+                                color = MetrofyColors.TextSecondary,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -538,7 +642,7 @@ internal fun SpotifyLibraryContent(
                                 .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SpotifyArtwork(
+                        MetrofyArtwork(
                             url = item.displayThumbnailUrl,
                             modifier = Modifier.size(64.dp),
                             shape = if (item is ArtistItem) CircleShape else RoundedCornerShape(4.dp),
@@ -548,17 +652,17 @@ internal fun SpotifyLibraryContent(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = item.displayTitle,
-                                color = SpotifyColors.TextPrimary,
+                                color = MetrofyColors.TextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            val subtitle = item.spotifyLibrarySubtitle()
+                            val subtitle = item.metrofyLibrarySubtitle()
                             if (subtitle.isNotBlank()) {
                                 Text(
                                     text = subtitle,
-                                    color = SpotifyColors.TextSecondary,
+                                    color = MetrofyColors.TextSecondary,
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -574,7 +678,7 @@ internal fun SpotifyLibraryContent(
             item(key = "spotify_library_load_more", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     TextButton(onClick = onLoadMoreContentMatches) {
-                        Text(stringResource(Res.string.more_options), color = SpotifyColors.TextPrimary)
+                        Text(stringResource(Res.string.more_options), color = MetrofyColors.TextPrimary)
                     }
                 }
             }
@@ -587,9 +691,9 @@ internal fun SpotifyLibraryContent(
             onDismissRequest = { showCreateSheet = false },
             sheetState = createSheetState,
             shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-            containerColor = SpotifyColors.SheetBackground,
-            contentColor = SpotifyColors.TextPrimary,
-            dragHandle = { SpotifyLibrarySheetHandle() },
+            containerColor = MetrofyColors.SheetBackground,
+            contentColor = MetrofyColors.TextPrimary,
+            dragHandle = { MetrofyLibrarySheetHandle() },
         ) {
             Column(
                 modifier =
@@ -600,7 +704,7 @@ internal fun SpotifyLibraryContent(
                         .padding(bottom = 28.dp),
             ) {
                 if (onCreatePlaylist != null) {
-                    SpotifyCreateSheetOption(
+                    MetrofyCreateSheetOption(
                         icon = MetrofyIcons.PlaylistNote,
                         title = stringResource(Res.string.create_playlist),
                         subtitle = null,
@@ -611,7 +715,7 @@ internal fun SpotifyLibraryContent(
                     )
                 }
                 if (onImportFromSpotify != null) {
-                    SpotifyCreateSheetOption(
+                    MetrofyCreateSheetOption(
                         icon = MetrofyIcons.DownloadCircleOutline,
                         title = stringResource(Res.string.import_playlist),
                         subtitle = stringResource(Res.string.spotify_choose_playlists_supporting),
@@ -631,9 +735,9 @@ internal fun SpotifyLibraryContent(
             onDismissRequest = { showSortSheet = false },
             sheetState = sortSheetState,
             shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-            containerColor = SpotifyColors.SheetBackground,
-            contentColor = SpotifyColors.TextPrimary,
-            dragHandle = { SpotifyLibrarySheetHandle() },
+            containerColor = MetrofyColors.SheetBackground,
+            contentColor = MetrofyColors.TextPrimary,
+            dragHandle = { MetrofyLibrarySheetHandle() },
         ) {
             Column(
                 modifier =
@@ -645,7 +749,7 @@ internal fun SpotifyLibraryContent(
             ) {
                 Text(
                     text = text.sortOptions,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
@@ -685,7 +789,7 @@ internal fun SpotifyLibraryContent(
                     ) {
                         Text(
                             text = text.sortLabels[option].orEmpty(),
-                            color = if (selected) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                            color = if (selected) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             modifier = Modifier.weight(1f),
@@ -694,7 +798,7 @@ internal fun SpotifyLibraryContent(
                             Icon(
                                 imageVector = MetrofyIcons.CheckMark,
                                 contentDescription = null,
-                                tint = SpotifyColors.Accent,
+                                tint = MetrofyColors.Accent,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -706,7 +810,7 @@ internal fun SpotifyLibraryContent(
 }
 
 @Composable
-private fun SpotifyLibraryFilterChip(
+private fun MetrofyLibraryFilterChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -714,8 +818,8 @@ private fun SpotifyLibraryFilterChip(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) SpotifyColors.Accent else SpotifyColors.ChipUnselected,
-        contentColor = if (selected) SpotifyColors.OnAccent else SpotifyColors.TextPrimary,
+        color = if (selected) MetrofyColors.Accent else MetrofyColors.ChipUnselected,
+        contentColor = if (selected) MetrofyColors.OnAccent else MetrofyColors.TextPrimary,
         modifier = Modifier.heightIn(min = 32.dp),
     ) {
         Box(
@@ -734,7 +838,7 @@ private fun SpotifyLibraryFilterChip(
 }
 
 @Composable
-private fun SpotifyLibrarySheetHandle() {
+private fun MetrofyLibrarySheetHandle() {
     Box(
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center,
@@ -744,13 +848,13 @@ private fun SpotifyLibrarySheetHandle() {
                 Modifier
                     .size(width = 36.dp, height = 4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(SpotifyColors.SheetHandle),
+                    .background(MetrofyColors.SheetHandle),
         )
     }
 }
 
 @Composable
-private fun SpotifyCreateSheetOption(
+private fun MetrofyCreateSheetOption(
     icon: ImageVector,
     title: String,
     subtitle: String?,
@@ -770,20 +874,20 @@ private fun SpotifyCreateSheetOption(
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(SpotifyColors.ChipUnselected),
+                    .background(MetrofyColors.ChipUnselected),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = SpotifyColors.TextPrimary,
+                tint = MetrofyColors.TextPrimary,
                 modifier = Modifier.size(24.dp),
             )
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -792,7 +896,7 @@ private fun SpotifyCreateSheetOption(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    color = SpotifyColors.TextSecondary,
+                    color = MetrofyColors.TextSecondary,
                     fontSize = 13.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -802,7 +906,7 @@ private fun SpotifyCreateSheetOption(
     }
 }
 
-private fun LibrarySortType.spotifySortAvailable(filter: LibraryFilter?): Boolean =
+private fun LibrarySortType.metrofySortAvailable(filter: LibraryFilter?): Boolean =
     when (this) {
         LibrarySortType.DOWNLOADED -> {
             filter?.isSongFilter == true
@@ -839,7 +943,7 @@ private fun LibrarySortType.spotifySortAvailable(filter: LibraryFilter?): Boolea
     }
 
 @Composable
-private fun YTItem.spotifyLibrarySubtitle(): String =
+private fun YTItem.metrofyLibrarySubtitle(): String =
     when (this) {
         is PlaylistItem -> {
             val playlistLabel = stringResource(Res.string.playlist)

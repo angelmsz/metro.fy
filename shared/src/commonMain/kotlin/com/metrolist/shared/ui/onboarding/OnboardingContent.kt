@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -69,6 +71,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
@@ -88,8 +91,10 @@ import com.metrolist.shared.generated.resources.onboarding_sentry_private
 import com.metrolist.shared.generated.resources.onboarding_step_of
 import com.metrolist.shared.generated.resources.pause
 import com.metrolist.shared.generated.resources.play
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.GroupedListItem
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.PredictiveNavigationContent
 import com.metrolist.shared.ui.navigation.widthBreakpoint
@@ -105,6 +110,7 @@ enum class OnboardingPage {
     NOTIFICATIONS,
     LANGUAGE_LYRICS,
     PLAYBACK,
+    IMPORT_MUSIC,
     FINISH,
 }
 
@@ -356,42 +362,132 @@ private fun OnboardingBottomActions(
     preferredActionModifier: Modifier,
     modifier: Modifier,
 ) {
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
+    val buttonShapes =
+        if (spotifyUiEnabled) {
+            ButtonDefaults.shapes(shape = CircleShape)
+        } else {
+            ButtonDefaults.shapes()
+        }
+    val primaryColors =
+        if (spotifyUiEnabled) {
+            ButtonDefaults.buttonColors(
+                containerColor = MetrofyColors.Accent,
+                contentColor = MetrofyColors.OnAccent,
+            )
+        } else {
+            ButtonDefaults.buttonColors()
+        }
+    val secondaryColors =
+        if (spotifyUiEnabled) {
+            ButtonDefaults.textButtonColors(contentColor = MetrofyColors.TextSecondary)
+        } else {
+            ButtonDefaults.textButtonColors()
+        }
     val secondaryWeight by animateFloatAsState(
         targetValue = if (content.secondaryLabel == null) 0f else 1f,
         animationSpec = tween(320),
         label = "Onboarding primary button width",
     )
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        content.onBack?.let { back ->
-            IconButton(onClick = back, enabled = !content.isWorking, shapes = IconButtonDefaults.shapes()) {
-                Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = content.backLabel)
-            }
-        }
-        if (content.page != OnboardingPage.WELCOME) {
-            content.secondaryLabel?.let { secondary ->
-                TextButton(
-                    onClick = content.onSecondary ?: {},
+    val fontScale = LocalDensity.current.fontScale
+    val showSecondary = content.page != OnboardingPage.WELCOME && content.secondaryLabel != null
+    BoxWithConstraints(modifier) {
+        val stackedActions =
+            showSecondary &&
+                (fontScale > 1.15f || content.page == OnboardingPage.IMPORT_MUSIC || maxWidth < 360.dp)
+        if (stackedActions) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = content.onPrimary,
                     enabled = !content.isWorking,
-                    modifier = preferredActionModifier.weight(secondaryWeight.coerceAtLeast(0.001f)).heightIn(min = 56.dp),
-                    shapes = ButtonDefaults.shapes(),
-                ) { Text(secondary) }
-            } ?: run {
-                if (secondaryWeight > 0f) Spacer(Modifier.weight(secondaryWeight))
+                    modifier =
+                        preferredActionModifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp),
+                    shapes = buttonShapes,
+                    colors = primaryColors,
+                ) {
+                    Text(
+                        content.primaryLabel,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    content.onBack?.let { back ->
+                        IconButton(onClick = back, enabled = !content.isWorking, shapes = IconButtonDefaults.shapes()) {
+                            Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = content.backLabel)
+                        }
+                    }
+                    TextButton(
+                        onClick = content.onSecondary ?: {},
+                        enabled = !content.isWorking,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        shapes = buttonShapes,
+                        colors = secondaryColors,
+                    ) {
+                        Text(
+                            content.secondaryLabel.orEmpty(),
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
-        }
-        Button(
-            onClick = content.onPrimary,
-            enabled = !content.isWorking,
-            modifier =
-                (if (content.secondaryLabel == null) preferredActionModifier else Modifier)
-                    .weight(if (content.page == OnboardingPage.WELCOME) 1f else 3f - secondaryWeight)
-                    .heightIn(min = if (content.page == OnboardingPage.WELCOME) 64.dp else 56.dp),
-            shapes = ButtonDefaults.shapes(),
-        ) {
-            Text(content.primaryLabel)
-            if (content.page == OnboardingPage.WELCOME) {
-                Spacer(Modifier.width(8.dp))
-                Icon(MetrolistIcons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                content.onBack?.let { back ->
+                    IconButton(onClick = back, enabled = !content.isWorking, shapes = IconButtonDefaults.shapes()) {
+                        Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = content.backLabel)
+                    }
+                }
+                if (content.page != OnboardingPage.WELCOME) {
+                    content.secondaryLabel?.let { secondary ->
+                        TextButton(
+                            onClick = content.onSecondary ?: {},
+                            enabled = !content.isWorking,
+                            modifier = preferredActionModifier.weight(secondaryWeight.coerceAtLeast(0.001f)).heightIn(min = 56.dp),
+                            shapes = buttonShapes,
+                            colors = secondaryColors,
+                        ) {
+                            Text(
+                                secondary,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } ?: run {
+                        if (secondaryWeight > 0f) Spacer(Modifier.weight(secondaryWeight))
+                    }
+                }
+                Button(
+                    onClick = content.onPrimary,
+                    enabled = !content.isWorking,
+                    modifier =
+                        (if (content.secondaryLabel == null) preferredActionModifier else Modifier)
+                            .weight(if (content.page == OnboardingPage.WELCOME) 1f else 3f - secondaryWeight)
+                            .heightIn(min = if (content.page == OnboardingPage.WELCOME) 64.dp else 56.dp),
+                    shapes = buttonShapes,
+                    colors = primaryColors,
+                ) {
+                    Text(
+                        content.primaryLabel,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (content.page == OnboardingPage.WELCOME) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(MetrolistIcons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+                    }
+                }
             }
         }
     }

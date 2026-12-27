@@ -194,6 +194,7 @@ fun LibraryScreen(
     onNavigateToPodcast: (String) -> Unit = {},
     onNavigateToAutoPlaylist: ((String) -> Unit)? = null,
     onNavigateToPlaylistImport: () -> Unit = {},
+    onNavigateToSpotifyImport: () -> Unit = onNavigateToPlaylistImport,
     onNavigateToSettings: () -> Unit = {},
     floatingActionsBottomInset: State<Dp>,
     scrollToTopEvents: Flow<Long> = emptyFlow(),
@@ -614,7 +615,8 @@ fun LibraryScreen(
                         createLocally = !remoteCreationAvailable
                         showCreateDialog = true
                     },
-                    onImportFromSpotify = onNavigateToPlaylistImport,
+                    onImportFromSpotify = onNavigateToSpotifyImport,
+                    onImportOtherPlatforms = onNavigateToPlaylistImport,
                     onProfileClick = onNavigateToSettings,
                 )
             }

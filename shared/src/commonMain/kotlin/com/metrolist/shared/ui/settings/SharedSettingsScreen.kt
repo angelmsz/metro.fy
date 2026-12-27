@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.playlistimport.PlaylistImportProgressIndicator
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.CollapsingTopAppBar
 import com.metrolist.shared.ui.components.ExpressiveSwitch
@@ -118,6 +119,7 @@ import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.ExpressiveSelectionMenu
 import com.metrolist.shared.ui.menu.trackPressPosition
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.navigation.AdaptivePanes
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.PredictiveNavigationContent
@@ -395,6 +397,7 @@ private fun CompactSettingsHome(
     onSearchResultSelected: (SettingsPageId, String?) -> Unit,
 ) {
     val isTv = LocalIsTv.current
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     val contentFocusRequester = remember { FocusRequester() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
@@ -427,8 +430,18 @@ private fun CompactSettingsHome(
                 },
                 colors =
                     TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        containerColor =
+                            if (spotifyUiEnabled) {
+                                MetrofyColors.Background
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        scrolledContainerColor =
+                            if (spotifyUiEnabled) {
+                                Color(0xFF181818)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
                     ),
                 scrollBehavior = scrollBehavior,
             )
@@ -484,6 +497,7 @@ private fun CompactSettingsDetail(
     platform: SettingsPlatform? = null,
 ) {
     val isTv = LocalIsTv.current
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     val contentFocusRequester = remember { FocusRequester() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
@@ -511,8 +525,18 @@ private fun CompactSettingsDetail(
                 },
                 colors =
                     TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        containerColor =
+                            if (spotifyUiEnabled) {
+                                MetrofyColors.Background
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                        scrolledContainerColor =
+                            if (spotifyUiEnabled) {
+                                Color(0xFF181818)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
                     ),
                 scrollBehavior = scrollBehavior,
             )
@@ -562,6 +586,7 @@ private fun SettingsNavigationPane(
     onSearchResultSelected: (SettingsPageId, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     Column(modifier = modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
         var query by rememberSaveable { mutableStateOf("") }
         SettingsSearchField(query = query, onQueryChange = { query = it })
@@ -579,7 +604,8 @@ private fun SettingsNavigationPane(
                         Text(
                             text = group.title,
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (spotifyUiEnabled) MetrofyColors.TextPrimary else MaterialTheme.colorScheme.primary,
+                            fontWeight = if (spotifyUiEnabled) FontWeight.Bold else null,
                             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
                         )
                     }
@@ -977,12 +1003,13 @@ private fun SettingsRootGroup(
     customPageIcons: Map<SettingsPageId, @Composable (Color) -> Unit>,
     onPageSelected: (SettingsPageId) -> Unit,
 ) {
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = group.title,
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Medium,
+            color = if (spotifyUiEnabled) MetrofyColors.TextPrimary else MaterialTheme.colorScheme.primary,
+            fontWeight = if (spotifyUiEnabled) FontWeight.Bold else FontWeight.Medium,
             modifier = Modifier.padding(start = 16.dp, end = 32.dp, top = 8.dp, bottom = 12.dp),
         )
         Column(
@@ -1020,31 +1047,58 @@ internal fun SettingsNavigationRow(
     iconTint: Color? = null,
     titleFontSize: TextUnit = TextUnit.Unspecified,
     trailingContent: (@Composable () -> Unit)? = {
-        Icon(MetrolistIcons.Outlined.ChevronRight, null, tint = iconTint ?: MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(
+            MetrolistIcons.Outlined.ChevronRight,
+            null,
+            tint =
+                iconTint
+                    ?: if (Settings.shared.spotifyUiEnabled) {
+                        MetrofyColors.TextSecondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+        )
     },
     focusModifier: @Composable (Shape) -> Modifier = { Modifier },
 ) {
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val shape = segmentedGroupShape(first, last, pressed)
+    val shape =
+        if (spotifyUiEnabled) {
+            connectedShape(first, last, outer = 12.dp, inner = 3.dp)
+        } else {
+            segmentedGroupShape(first, last, pressed)
+        }
     val containerColor by animateColorAsState(
-        if (pressed) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+        targetValue =
+            if (spotifyUiEnabled) {
+                if (pressed) Color(0xFF282828) else Color(0xFF1A1A1A)
+            } else {
+                if (pressed) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer
+            },
         label = "settingsRootRow",
     )
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = 72.dp)
+                .heightIn(min = if (spotifyUiEnabled) 60.dp else 72.dp)
                 .then(focusModifier(shape))
                 .clip(shape)
                 .background(containerColor)
                 .focusOutline(shape)
                 .clickable(interactionSource = interactionSource, indication = ripple(enableFocusIndication = false), onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = if (spotifyUiEnabled) 13.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val resolvedIconTint = iconTint ?: MaterialTheme.colorScheme.onSurfaceVariant
+        val resolvedIconTint =
+            iconTint
+                ?: if (spotifyUiEnabled) {
+                    MetrofyColors.TextSecondary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
         Box(
             modifier = Modifier.size(iconSize + 8.dp),
             contentAlignment = Alignment.Center,
@@ -1086,6 +1140,7 @@ internal fun SettingsItemGroup(
     horizontalPadding: Dp = 16.dp,
     showHeading: Boolean = true,
 ) {
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     Column(modifier = Modifier.fillMaxWidth().alpha(if (group.enabled) 1f else 0.6f)) {
         if (showHeading && group.title.isNotBlank()) {
             Column(
@@ -1095,8 +1150,8 @@ internal fun SettingsItemGroup(
                 Text(
                     text = group.title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
+                    color = if (spotifyUiEnabled) MetrofyColors.TextPrimary else MaterialTheme.colorScheme.primary,
+                    fontWeight = if (spotifyUiEnabled) FontWeight.Bold else FontWeight.Medium,
                     modifier = Modifier.semantics { heading() },
                 )
                 group.description?.let {
@@ -1144,6 +1199,7 @@ private fun SettingsItemRow(
     onClick: () -> Unit,
 ) {
     val haptics = rememberMetrolistHaptics()
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     if (item.control == SettingsControl.MAIN_SWITCH) {
         SettingsMainSwitch(
             title = item.title,
@@ -1159,7 +1215,12 @@ private fun SettingsItemRow(
     if (item.control == SettingsControl.CUSTOM) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = connectedShape(first, last, outer = 20.dp, inner = 5.dp),
+            shape =
+                if (spotifyUiEnabled) {
+                    connectedShape(first, last, outer = 12.dp, inner = 3.dp)
+                } else {
+                    connectedShape(first, last, outer = 20.dp, inner = 5.dp)
+                },
             color = MaterialTheme.colorScheme.settingsRowContainerColor(),
         ) {
             Box(Modifier.alpha(if (item.enabled) 1f else 0.38f)) {
@@ -1170,22 +1231,46 @@ private fun SettingsItemRow(
     }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val shape = segmentedGroupShape(first, last, pressed)
+    val shape =
+        if (spotifyUiEnabled) {
+            connectedShape(first, last, outer = 12.dp, inner = 3.dp)
+        } else {
+            segmentedGroupShape(first, last, pressed)
+        }
     val background by animateColorAsState(
         targetValue =
-            if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.settingsRowContainerColor(pressed),
+            when {
+                highlighted && spotifyUiEnabled -> Color(0xFF193524)
+                highlighted -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.settingsRowContainerColor(pressed)
+            },
         label = "settingsItemRow",
     )
     val titleColor by animateColorAsState(
-        if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        targetValue =
+            when {
+                highlighted && spotifyUiEnabled -> MetrofyColors.TextPrimary
+                highlighted -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurface
+            },
         label = "settingsItemTitle",
     )
     val descriptionColor by animateColorAsState(
-        if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue =
+            when {
+                highlighted && spotifyUiEnabled -> MetrofyColors.TextSecondary
+                highlighted -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
         label = "settingsItemDescription",
     )
     val valueColor by animateColorAsState(
-        if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+        targetValue =
+            when {
+                highlighted && spotifyUiEnabled -> MetrofyColors.Accent
+                highlighted -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.primary
+            },
         label = "settingsItemValue",
     )
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -1204,7 +1289,7 @@ private fun SettingsItemRow(
                 Modifier
                     .bringIntoViewRequester(bringIntoViewRequester)
                     .fillMaxWidth()
-                    .heightIn(min = 72.dp)
+                    .heightIn(min = if (spotifyUiEnabled) 60.dp else 72.dp)
                     .clip(shape)
                     .background(background)
                     .focusOutline(shape)
@@ -1235,7 +1320,7 @@ private fun SettingsItemRow(
                                     },
                             )
                         },
-                    ).padding(horizontal = 16.dp, vertical = 16.dp),
+                    ).padding(horizontal = 16.dp, vertical = if (spotifyUiEnabled) 13.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1353,6 +1438,7 @@ private fun NavigationPaneItem(
     last: Boolean,
     onClick: () -> Unit,
 ) {
+    val spotifyUiEnabled = Settings.shared.spotifyUiEnabled
     val background by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         label = "settingsNavigationItem",
@@ -1361,11 +1447,16 @@ private fun NavigationPaneItem(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .clip(connectedShape(first, last, outer = 20.dp, inner = 5.dp))
-                .background(background)
+                .heightIn(min = if (spotifyUiEnabled) 60.dp else 64.dp)
+                .clip(
+                    if (spotifyUiEnabled) {
+                        connectedShape(first, last, outer = 12.dp, inner = 3.dp)
+                    } else {
+                        connectedShape(first, last, outer = 20.dp, inner = 5.dp)
+                    },
+                ).background(background)
                 .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = if (spotifyUiEnabled) 13.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {

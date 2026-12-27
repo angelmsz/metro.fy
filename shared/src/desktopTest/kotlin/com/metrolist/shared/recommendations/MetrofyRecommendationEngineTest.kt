@@ -53,18 +53,18 @@ class MetrofyRecommendationEngineTest {
         val partial = song("partial", "artist-partial")
         val tracks =
             listOf(
-                SpotifyTasteTrack(complete, liked = true),
-                SpotifyTasteTrack(skipped),
-                SpotifyTasteTrack(partial, inLibrary = true),
+                TasteTrack(complete, liked = true),
+                TasteTrack(skipped),
+                TasteTrack(partial, inLibrary = true),
             )
         val events =
             listOf(
-                SpotifyTasteEvent("complete", nowMs - dayMs, 195_000L),
-                SpotifyTasteEvent("skipped", nowMs - dayMs, 8_000L),
-                SpotifyTasteEvent("partial", nowMs - dayMs, 65_000L),
+                TasteEvent("complete", nowMs - dayMs, 195_000L),
+                TasteEvent("skipped", nowMs - dayMs, 8_000L),
+                TasteEvent("partial", nowMs - dayMs, 65_000L),
             )
 
-        val profile = SpotifyTasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val profile = TasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
 
         assertTrue(profile.songScore("complete") > profile.songScore("partial"))
         assertTrue(profile.songScore("partial") > profile.songScore("skipped"))
@@ -72,7 +72,7 @@ class MetrofyRecommendationEngineTest {
         assertTrue(profile.repetitionScores.getValue("complete") > 0.0)
         assertTrue(profile.repetitionScores.getValue("skipped") < 0.0)
 
-        val onRepeat = SpotifyRecommendationPlanner.buildOnRepeat(profile, tracks.associate { it.song.id to it.song })
+        val onRepeat = MetrofyRecommendationPlanner.buildOnRepeat(profile, tracks.associate { it.song.id to it.song })
         assertTrue(onRepeat.any { it.id == "complete" })
         assertFalse(onRepeat.any { it.id == "skipped" })
     }
@@ -81,18 +81,18 @@ class MetrofyRecommendationEngineTest {
     fun eventScoreDecaysWithRecency() {
         val recent = song("recent", "artist-a")
         val old = song("old", "artist-a")
-        val tracks = listOf(SpotifyTasteTrack(recent), SpotifyTasteTrack(old))
+        val tracks = listOf(TasteTrack(recent), TasteTrack(old))
         val events =
             listOf(
-                SpotifyTasteEvent("recent", nowMs - dayMs, 200_000L),
-                SpotifyTasteEvent("old", nowMs - 60 * dayMs, 200_000L),
+                TasteEvent("recent", nowMs - dayMs, 200_000L),
+                TasteEvent("old", nowMs - 60 * dayMs, 200_000L),
             )
 
-        val profile = SpotifyTasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val profile = TasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
 
         assertTrue(profile.songScore("recent") > profile.songScore("old"))
         assertTrue(profile.songScore("old") > 0.0)
-        assertTrue(SpotifyTasteProfiler.recencyDecay(0L) > SpotifyTasteProfiler.recencyDecay(21 * dayMs))
+        assertTrue(TasteProfiler.recencyDecay(0L) > TasteProfiler.recencyDecay(21 * dayMs))
     }
 
     @Test
@@ -102,12 +102,12 @@ class MetrofyRecommendationEngineTest {
         val recentlyPlayed = song("recent", "artist-recent")
         val tracks =
             listOf(
-                SpotifyTasteTrack(liked, liked = true),
-                SpotifyTasteTrack(library, inLibrary = true),
-                SpotifyTasteTrack(recentlyPlayed, liked = true),
+                TasteTrack(liked, liked = true),
+                TasteTrack(library, inLibrary = true),
+                TasteTrack(recentlyPlayed, liked = true),
             )
-        val events = listOf(SpotifyTasteEvent("recent", nowMs - dayMs, 200_000L))
-        val profile = SpotifyTasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val events = listOf(TasteEvent("recent", nowMs - dayMs, 200_000L))
+        val profile = TasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
 
         val artistA1 = song("cand-a1", "artist-a")
         val artistA2 = song("cand-a2", "artist-a")
@@ -131,7 +131,7 @@ class MetrofyRecommendationEngineTest {
                     ),
             )
 
-        val discover = SpotifyRecommendationPlanner.buildDiscoverWeekly(profile, related)
+        val discover = MetrofyRecommendationPlanner.buildDiscoverWeekly(profile, related)
 
         assertTrue(discover.none { it.id == "liked" || it.id == "library" || it.id == "recent" })
         assertEquals(5, discover.size)
@@ -144,8 +144,8 @@ class MetrofyRecommendationEngineTest {
     @Test
     fun discoverWeeklyRotatesDeterministicallyByWeek() {
         val seeds = (0 until 6).map { index -> song("seed-$index", "seed-artist-$index") }
-        val tracks = seeds.map { SpotifyTasteTrack(it, liked = true) }
-        val profile = SpotifyTasteProfiler.profile(tracks, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val tracks = seeds.map { TasteTrack(it, liked = true) }
+        val profile = TasteProfiler.profile(tracks, nowMs = nowMs, timeZone = TimeZone.UTC)
         val relatedBySeed =
             seeds.associate { seed ->
                 seed.id to
@@ -155,21 +155,21 @@ class MetrofyRecommendationEngineTest {
             }
 
         val weekOneDayOne =
-            SpotifyRecommendationPlanner.buildDiscoverWeekly(
+            MetrofyRecommendationPlanner.buildDiscoverWeekly(
                 profile = profile,
                 relatedBySeedId = relatedBySeed,
                 limit = 20,
                 nowMs = nowMs,
             )
         val weekOneDayTwo =
-            SpotifyRecommendationPlanner.buildDiscoverWeekly(
+            MetrofyRecommendationPlanner.buildDiscoverWeekly(
                 profile = profile,
                 relatedBySeedId = relatedBySeed,
                 limit = 20,
                 nowMs = nowMs + dayMs,
             )
         val weekTwo =
-            SpotifyRecommendationPlanner.buildDiscoverWeekly(
+            MetrofyRecommendationPlanner.buildDiscoverWeekly(
                 profile = profile,
                 relatedBySeedId = relatedBySeed,
                 limit = 20,
@@ -179,7 +179,7 @@ class MetrofyRecommendationEngineTest {
         assertEquals(20, weekOneDayOne.size)
         assertEquals(weekOneDayOne.map { it.id }, weekOneDayTwo.map { it.id })
         assertNotEquals(weekOneDayOne.map { it.id }, weekTwo.map { it.id })
-        assertTrue(weekTwo.groupBy { it.artists.first().id }.values.all { it.size <= SPOTIFY_DISCOVER_WEEKLY_MAX_PER_ARTIST })
+        assertTrue(weekTwo.groupBy { it.artists.first().id }.values.all { it.size <= METROFY_DISCOVER_WEEKLY_MAX_PER_ARTIST })
     }
 
     @Test
@@ -191,30 +191,30 @@ class MetrofyRecommendationEngineTest {
         val library = song("song-library", "artist-e")
         val tracks =
             listOf(
-                SpotifyTasteTrack(first, inLibrary = true),
-                SpotifyTasteTrack(second, inLibrary = true),
-                SpotifyTasteTrack(skipped),
-                SpotifyTasteTrack(liked, liked = true),
-                SpotifyTasteTrack(library, inLibrary = true),
+                TasteTrack(first, inLibrary = true),
+                TasteTrack(second, inLibrary = true),
+                TasteTrack(skipped),
+                TasteTrack(liked, liked = true),
+                TasteTrack(library, inLibrary = true),
             )
         val events =
             listOf(
-                SpotifyTasteEvent("song-a", nowMs - dayMs, 200_000L),
-                SpotifyTasteEvent("song-a", nowMs - 2 * dayMs, 200_000L),
-                SpotifyTasteEvent("song-b", nowMs - dayMs, 200_000L),
-                SpotifyTasteEvent("song-skip", nowMs - dayMs, 5_000L),
+                TasteEvent("song-a", nowMs - dayMs, 200_000L),
+                TasteEvent("song-a", nowMs - 2 * dayMs, 200_000L),
+                TasteEvent("song-b", nowMs - dayMs, 200_000L),
+                TasteEvent("song-skip", nowMs - dayMs, 5_000L),
             )
-        val profile = SpotifyTasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val profile = TasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
 
         val onRepeat =
-            SpotifyRecommendationPlanner.buildOnRepeat(profile, tracks.associate { it.song.id to it.song })
+            MetrofyRecommendationPlanner.buildOnRepeat(profile, tracks.associate { it.song.id to it.song })
 
         assertEquals("song-a", onRepeat.first().id)
         assertTrue(onRepeat.any { it.id == "song-b" })
         assertTrue(onRepeat.any { it.id == "song-liked" })
         assertTrue(onRepeat.any { it.id == "song-library" })
         assertFalse(onRepeat.any { it.id == "song-skip" })
-        assertTrue(onRepeat.size <= SPOTIFY_ON_REPEAT_LIMIT)
+        assertTrue(onRepeat.size <= METROFY_ON_REPEAT_LIMIT)
     }
 
     @Test
@@ -225,22 +225,22 @@ class MetrofyRecommendationEngineTest {
         val oldSkipped = song("old-skip", "artist-skip")
         val tracks =
             listOf(
-                SpotifyTasteTrack(oldFavorite, inLibrary = true),
-                SpotifyTasteTrack(oldLiked, liked = true, likedAtMs = nowMs - 45 * dayMs),
-                SpotifyTasteTrack(recentFavorite, liked = true, likedAtMs = nowMs - 45 * dayMs),
-                SpotifyTasteTrack(oldSkipped),
+                TasteTrack(oldFavorite, inLibrary = true),
+                TasteTrack(oldLiked, liked = true, likedAtMs = nowMs - 45 * dayMs),
+                TasteTrack(recentFavorite, liked = true, likedAtMs = nowMs - 45 * dayMs),
+                TasteTrack(oldSkipped),
             )
         val events =
             listOf(
-                SpotifyTasteEvent("old-fav", nowMs - 40 * dayMs, 200_000L),
-                SpotifyTasteEvent("old-fav", nowMs - 35 * dayMs, 200_000L),
-                SpotifyTasteEvent("recent-fav", nowMs - 5 * dayMs, 200_000L),
-                SpotifyTasteEvent("old-skip", nowMs - 40 * dayMs, 5_000L),
+                TasteEvent("old-fav", nowMs - 40 * dayMs, 200_000L),
+                TasteEvent("old-fav", nowMs - 35 * dayMs, 200_000L),
+                TasteEvent("recent-fav", nowMs - 5 * dayMs, 200_000L),
+                TasteEvent("old-skip", nowMs - 40 * dayMs, 5_000L),
             )
-        val profile = SpotifyTasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val profile = TasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
 
         val rewind =
-            SpotifyRecommendationPlanner.buildRepeatRewind(profile, tracks.associate { it.song.id to it.song })
+            MetrofyRecommendationPlanner.buildRepeatRewind(profile, tracks.associate { it.song.id to it.song })
 
         assertEquals(listOf("old-fav", "old-liked"), rewind.map { it.id })
         assertFalse(rewind.any { it.id == "recent-fav" })
@@ -252,7 +252,7 @@ class MetrofyRecommendationEngineTest {
         val rockArtists = listOf("rock-1", "rock-2", "rock-3")
         val synthArtists = listOf("synth-1", "synth-2", "synth-3")
         val allSongs = mutableListOf<SongItem>()
-        val tracks = mutableListOf<SpotifyTasteTrack>()
+        val tracks = mutableListOf<TasteTrack>()
         val rockPlaylistIds = mutableListOf<String>()
         val synthPlaylistIds = mutableListOf<String>()
 
@@ -260,7 +260,7 @@ class MetrofyRecommendationEngineTest {
             repeat(5) { idx ->
                 val item = song("$artist-s$idx", artist, artistName = artist)
                 allSongs += item
-                tracks += SpotifyTasteTrack(item, inPlaylist = true, importedFromSpotify = true)
+                tracks += TasteTrack(item, inPlaylist = true, importedFromSpotify = true)
                 rockPlaylistIds += item.id
             }
         }
@@ -268,13 +268,13 @@ class MetrofyRecommendationEngineTest {
             repeat(5) { idx ->
                 val item = song("$artist-s$idx", artist, artistName = artist)
                 allSongs += item
-                tracks += SpotifyTasteTrack(item, inPlaylist = true, importedFromSpotify = true)
+                tracks += TasteTrack(item, inPlaylist = true, importedFromSpotify = true)
                 synthPlaylistIds += item.id
             }
         }
 
         val profile =
-            SpotifyTasteProfiler.profile(
+            TasteProfiler.profile(
                 tracks = tracks,
                 nowMs = nowMs,
                 playlistSongGroups =
@@ -298,7 +298,7 @@ class MetrofyRecommendationEngineTest {
             }
 
         val mixes =
-            SpotifyRecommendationPlanner.buildDailyMixes(
+            MetrofyRecommendationPlanner.buildDailyMixes(
                 profile = profile,
                 tracksById = allSongs.associateBy { it.id },
                 relatedBySeedId = relatedBySeed,
@@ -313,15 +313,15 @@ class MetrofyRecommendationEngineTest {
     @Test
     fun dailyMixesScaleUpToSixForDiverseLibrary() {
         val knownSongs = mutableListOf<SongItem>()
-        val tracks = mutableListOf<SpotifyTasteTrack>()
+        val tracks = mutableListOf<TasteTrack>()
         repeat(20) { artistIndex ->
             repeat(5) { songIndex ->
                 val knownSong = song("known-$artistIndex-$songIndex", "artist-$artistIndex")
                 knownSongs += knownSong
-                tracks += SpotifyTasteTrack(knownSong, inLibrary = true)
+                tracks += TasteTrack(knownSong, inLibrary = true)
             }
         }
-        val profile = SpotifyTasteProfiler.profile(tracks, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val profile = TasteProfiler.profile(tracks, nowMs = nowMs, timeZone = TimeZone.UTC)
         val relatedBySeed =
             knownSongs.associate { seed ->
                 seed.id to
@@ -332,7 +332,7 @@ class MetrofyRecommendationEngineTest {
         val songsById = knownSongs.associateBy { it.id }
 
         val mixes =
-            SpotifyRecommendationPlanner.buildDailyMixes(
+            MetrofyRecommendationPlanner.buildDailyMixes(
                 profile = profile,
                 tracksById = songsById,
                 relatedBySeedId = relatedBySeed,
@@ -340,10 +340,10 @@ class MetrofyRecommendationEngineTest {
 
         assertEquals(6, mixes.size)
         assertEquals(listOf(1, 2, 3, 4, 5, 6), mixes.map { it.index })
-        assertTrue(mixes.all { it.kind == SpotifyMixKind.DAILY_MIX })
+        assertTrue(mixes.all { it.kind == MetrofyMixKind.DAILY_MIX })
         val knownIds = knownSongs.mapTo(mutableSetOf()) { it.id }
         mixes.forEach { mix ->
-            assertEquals(SPOTIFY_DAILY_MIX_LIMIT, mix.songs.size)
+            assertEquals(METROFY_DAILY_MIX_LIMIT, mix.songs.size)
             assertEquals(15, mix.songs.count { it.id in knownIds })
             assertEquals(10, mix.songs.count { it.id.startsWith("candidate-") })
             assertTrue(mix.topArtistNames.isNotEmpty())
@@ -357,69 +357,69 @@ class MetrofyRecommendationEngineTest {
         val morningSongs = (0 until 4).map { idx -> song("m-$idx", "morning-artist", "Morning Artist") }
         val nightSongs = (0 until 4).map { idx -> song("n-$idx", "night-artist", "Night Artist") }
         val allSongs = morningSongs + nightSongs
-        val tracks = allSongs.map { SpotifyTasteTrack(it, liked = true) }
+        val tracks = allSongs.map { TasteTrack(it, liked = true) }
 
         val yesterdayStart = nowMs - dayMs
         val events =
             morningSongs.mapIndexed { idx, item ->
-                SpotifyTasteEvent(item.id, yesterdayStart + (8 + idx % 2) * hourMs, 195_000L)
+                TasteEvent(item.id, yesterdayStart + (8 + idx % 2) * hourMs, 195_000L)
             } +
                 nightSongs.mapIndexed { idx, item ->
-                    SpotifyTasteEvent(item.id, yesterdayStart + (1 + idx % 2) * hourMs, 195_000L)
+                    TasteEvent(item.id, yesterdayStart + (1 + idx % 2) * hourMs, 195_000L)
                 }
 
-        val profile = SpotifyTasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val profile = TasteProfiler.profile(tracks, events = events, nowMs = nowMs, timeZone = TimeZone.UTC)
         val songsById = allSongs.associateBy { it.id }
 
         val morningMix =
-            SpotifyRecommendationPlanner.buildDaylist(
+            MetrofyRecommendationPlanner.buildDaylist(
                 profile = profile,
                 songsById = songsById,
                 relatedBySeedId = emptyMap(),
-                period = SpotifyDaylistPeriod.MORNING,
+                period = MetrofyDaylistPeriod.MORNING,
                 limit = 4,
             )
         val nightMix =
-            SpotifyRecommendationPlanner.buildDaylist(
+            MetrofyRecommendationPlanner.buildDaylist(
                 profile = profile,
                 songsById = songsById,
                 relatedBySeedId = emptyMap(),
-                period = SpotifyDaylistPeriod.LATE_NIGHT,
+                period = MetrofyDaylistPeriod.LATE_NIGHT,
                 limit = 4,
             )
         val afternoonFallback =
-            SpotifyRecommendationPlanner.buildDaylist(
+            MetrofyRecommendationPlanner.buildDaylist(
                 profile = profile,
                 songsById = songsById,
                 relatedBySeedId = emptyMap(),
-                period = SpotifyDaylistPeriod.AFTERNOON,
+                period = MetrofyDaylistPeriod.AFTERNOON,
                 limit = 4,
             )
 
         assertNotNull(morningMix)
-        assertEquals(SpotifyDaylistPeriod.MORNING, morningMix.daylistPeriod)
+        assertEquals(MetrofyDaylistPeriod.MORNING, morningMix.daylistPeriod)
         assertTrue(morningMix.songs.all { it.id.startsWith("m-") })
 
         assertNotNull(nightMix)
-        assertEquals(SpotifyDaylistPeriod.LATE_NIGHT, nightMix.daylistPeriod)
+        assertEquals(MetrofyDaylistPeriod.LATE_NIGHT, nightMix.daylistPeriod)
         assertTrue(nightMix.songs.all { it.id.startsWith("n-") })
 
         assertNotNull(afternoonFallback)
-        assertEquals(SpotifyDaylistPeriod.AFTERNOON, afternoonFallback.daylistPeriod)
+        assertEquals(MetrofyDaylistPeriod.AFTERNOON, afternoonFallback.daylistPeriod)
         assertTrue(afternoonFallback.songs.isNotEmpty())
     }
 
     @Test
     fun releaseRadarPrioritizesNewReleasesFromFollowedArtists() {
         val knownByFollowed = song("known-f", "UCfollowed001", "Followed Artist")
-        val tracks = listOf(SpotifyTasteTrack(knownByFollowed, liked = true))
-        val followed = listOf(SpotifyFollowedArtist("UCfollowed001", "Followed Artist"))
-        val profile = SpotifyTasteProfiler.profile(tracks, followedArtists = followed, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val tracks = listOf(TasteTrack(knownByFollowed, liked = true))
+        val followed = listOf(FollowedArtist("UCfollowed001", "Followed Artist"))
+        val profile = TasteProfiler.profile(tracks, followedArtists = followed, nowMs = nowMs, timeZone = TimeZone.UTC)
 
         val newSingleFollowed = song("new-f-1", "UCfollowed001", "Followed Artist")
         val newSingleOther = song("new-o-1", "UCother000002", "Other Artist")
         val radar =
-            SpotifyRecommendationPlanner.buildReleaseRadar(
+            MetrofyRecommendationPlanner.buildReleaseRadar(
                 profile = profile,
                 releasesByArtistId =
                     mapOf(
@@ -435,16 +435,16 @@ class MetrofyRecommendationEngineTest {
     @Test
     fun skipIsPenalizedWhenDurationIsMissing() {
         assertEquals(
-            SpotifyTasteProfiler.SKIP_WEIGHT,
-            SpotifyTasteProfiler.eventWeight(playTimeMs = 0L, durationSeconds = null),
+            TasteProfiler.SKIP_WEIGHT,
+            TasteProfiler.eventWeight(playTimeMs = 0L, durationSeconds = null),
         )
         assertEquals(
-            SpotifyTasteProfiler.SKIP_WEIGHT,
-            SpotifyTasteProfiler.eventWeight(playTimeMs = -1_000L, durationSeconds = 0L),
+            TasteProfiler.SKIP_WEIGHT,
+            TasteProfiler.eventWeight(playTimeMs = -1_000L, durationSeconds = 0L),
         )
         assertEquals(
-            SpotifyTasteProfiler.UNKNOWN_PLAY_WEIGHT,
-            SpotifyTasteProfiler.eventWeight(playTimeMs = 30_000L, durationSeconds = null),
+            TasteProfiler.UNKNOWN_PLAY_WEIGHT,
+            TasteProfiler.eventWeight(playTimeMs = 30_000L, durationSeconds = null),
         )
     }
 
@@ -453,8 +453,8 @@ class MetrofyRecommendationEngineTest {
         val seed0 = song("seed-0", "seed-artist-0")
         val seed1 = song("seed-1", "seed-artist-1")
         val seed2 = song("seed-2", "seed-artist-2")
-        val tracks = listOf(seed0, seed1, seed2).map { SpotifyTasteTrack(it, liked = true) }
-        val profile = SpotifyTasteProfiler.profile(tracks, nowMs = nowMs, timeZone = TimeZone.UTC)
+        val tracks = listOf(seed0, seed1, seed2).map { TasteTrack(it, liked = true) }
+        val profile = TasteProfiler.profile(tracks, nowMs = nowMs, timeZone = TimeZone.UTC)
 
         val consensus = song("consensus-track", "new-artist-x", title = "Consensus Track")
         val singleSeed = song("single-seed-track", "seed-artist-0", title = "Single Seed")
@@ -466,7 +466,7 @@ class MetrofyRecommendationEngineTest {
             )
 
         val discover =
-            SpotifyRecommendationPlanner.buildDiscoverWeekly(
+            MetrofyRecommendationPlanner.buildDiscoverWeekly(
                 profile = profile,
                 relatedBySeedId = relatedBySeed,
                 limit = 2,
@@ -480,9 +480,9 @@ class MetrofyRecommendationEngineTest {
     fun alternateTrackSignaturesAreExcludedFromDiscoverWeeklyAndReleaseRadar() {
         val liked = song("liked-original", "artist-liked", "Artist Name", title = "Song Name")
         val profile =
-            SpotifyTasteProfiler.profile(
-                tracks = listOf(SpotifyTasteTrack(liked, liked = true)),
-                followedArtists = listOf(SpotifyFollowedArtist("UCartist00009", "Fresh Artist")),
+            TasteProfiler.profile(
+                tracks = listOf(TasteTrack(liked, liked = true)),
+                followedArtists = listOf(FollowedArtist("UCartist00009", "Fresh Artist")),
                 nowMs = nowMs,
                 timeZone = TimeZone.UTC,
             )
@@ -494,14 +494,14 @@ class MetrofyRecommendationEngineTest {
             song("release-fresh", "UCartist00009", "Fresh Artist", title = "Brand New Release")
 
         val discover =
-            SpotifyRecommendationPlanner.buildDiscoverWeekly(
+            MetrofyRecommendationPlanner.buildDiscoverWeekly(
                 profile = profile,
                 relatedBySeedId = mapOf("liked-original" to listOf(alternate, discoverCandidate)),
                 limit = 10,
                 nowMs = 0L,
             )
         val releaseRadar =
-            SpotifyRecommendationPlanner.buildReleaseRadar(
+            MetrofyRecommendationPlanner.buildReleaseRadar(
                 profile = profile,
                 releasesByArtistId =
                     mapOf(
@@ -520,8 +520,8 @@ class MetrofyRecommendationEngineTest {
     fun discoverWeeklyFiltersKaraokeSpedUpSlowedAndHourLoopNoise() {
         val seed = song("seed", "seed-artist")
         val profile =
-            SpotifyTasteProfiler.profile(
-                tracks = listOf(SpotifyTasteTrack(seed, liked = true)),
+            TasteProfiler.profile(
+                tracks = listOf(TasteTrack(seed, liked = true)),
                 nowMs = nowMs,
                 timeZone = TimeZone.UTC,
             )
@@ -538,7 +538,7 @@ class MetrofyRecommendationEngineTest {
             }
         val clean = song("clean-candidate", "clean-artist", title = "Clean Track")
         val discover =
-            SpotifyRecommendationPlanner.buildDiscoverWeekly(
+            MetrofyRecommendationPlanner.buildDiscoverWeekly(
                 profile = profile,
                 relatedBySeedId = mapOf("seed" to noiseSongs + clean),
                 limit = 10,
@@ -553,12 +553,12 @@ class MetrofyRecommendationEngineTest {
     fun rankReleaseRadarPrioritizesRecentReleasesAndSpacesArtists() {
         val currentYear = 2026
         val profile =
-            SpotifyTasteProfiler.profile(
+            TasteProfiler.profile(
                 tracks = emptyList(),
                 followedArtists =
                     listOf(
-                        SpotifyFollowedArtist("UCartistA0001", "Artist A"),
-                        SpotifyFollowedArtist("UCartistB0002", "Artist B"),
+                        FollowedArtist("UCartistA0001", "Artist A"),
+                        FollowedArtist("UCartistB0002", "Artist B"),
                     ),
                 nowMs = nowMs,
                 timeZone = TimeZone.UTC,
@@ -570,8 +570,8 @@ class MetrofyRecommendationEngineTest {
             artistName: String,
             releaseYear: Int?,
             isExplicitlyNew: Boolean = false,
-        ): SpotifyReleaseCandidate =
-            SpotifyReleaseCandidate(
+        ): MetrofyReleaseCandidate =
+            MetrofyReleaseCandidate(
                 song = song(id, artistId, artistName),
                 artistId = artistId,
                 releaseYear = releaseYear,
@@ -626,19 +626,19 @@ class MetrofyRecommendationEngineTest {
             (0 until 4).map { index ->
                 song("morning-$index", "morning-artist", "Morning Artist", title = "Morning Song $index")
             }
-        val tracks = (nightSongs + morningSongs).map { SpotifyTasteTrack(it, liked = true) }
+        val tracks = (nightSongs + morningSongs).map { TasteTrack(it, liked = true) }
         val yesterdayStart = nowMs - dayMs
         val events =
             nightSongs.mapIndexed { index, item ->
-                SpotifyTasteEvent(item.id, yesterdayStart + (1 + index % 2) * hourMs, 200_000L)
+                TasteEvent(item.id, yesterdayStart + (1 + index % 2) * hourMs, 200_000L)
             } +
                 morningSongs.mapIndexed { index, item ->
-                    SpotifyTasteEvent(item.id, yesterdayStart + (8 + index % 2) * hourMs, 200_000L)
+                    TasteEvent(item.id, yesterdayStart + (8 + index % 2) * hourMs, 200_000L)
                 }
         val playlistNames = listOf("1 A.M", "ambient")
         val nightSongIds = nightSongs.map { it.id }
         val profile =
-            SpotifyTasteProfiler.profile(
+            TasteProfiler.profile(
                 tracks = tracks,
                 events = events,
                 nowMs = nowMs,
@@ -655,11 +655,11 @@ class MetrofyRecommendationEngineTest {
                     ),
             )
         val daylist =
-            SpotifyRecommendationPlanner.buildDaylist(
+            MetrofyRecommendationPlanner.buildDaylist(
                 profile = profile,
                 songsById = (nightSongs + morningSongs).associateBy { it.id },
                 relatedBySeedId = emptyMap(),
-                period = SpotifyDaylistPeriod.LATE_NIGHT,
+                period = MetrofyDaylistPeriod.LATE_NIGHT,
                 limit = 4,
                 nowMs = nowMs,
                 isWeekend = false,
@@ -670,8 +670,8 @@ class MetrofyRecommendationEngineTest {
         assertTrue(daylist.songs.all { it.id.startsWith("night-") })
         val context = daylist.daylistContext
         assertNotNull(context)
-        assertEquals(SpotifyDaylistPeriod.LATE_NIGHT, context.period)
-        assertEquals(SpotifyDaylistMood.CHILL_AMBIENT, context.primaryMood)
+        assertEquals(MetrofyDaylistPeriod.LATE_NIGHT, context.period)
+        assertEquals(MetrofyDaylistMood.CHILL_AMBIENT, context.primaryMood)
         val hint = context.matchedPlaylistHint
         assertNotNull(hint)
         assertTrue(hint in playlistNames)
@@ -685,18 +685,18 @@ class MetrofyRecommendationEngineTest {
                     song("track-$artistIndex-$songIndex", "artist-$artistIndex", "Artist $artistIndex")
                 }
             }
-        val tracks = allSongs.map { SpotifyTasteTrack(it, liked = true) }
+        val tracks = allSongs.map { TasteTrack(it, liked = true) }
         val yesterdayStart = nowMs - dayMs
         val events =
             allSongs.mapIndexed { index, item ->
-                SpotifyTasteEvent(
+                TasteEvent(
                     songId = item.id,
                     timestampMs = yesterdayStart + (1 + index % 2) * hourMs,
                     playTimeMs = 200_000L,
                 )
             }
         val profile =
-            SpotifyTasteProfiler.profile(
+            TasteProfiler.profile(
                 tracks = tracks,
                 events = events,
                 nowMs = nowMs,
@@ -704,7 +704,7 @@ class MetrofyRecommendationEngineTest {
             )
         val songsById = allSongs.associateBy { it.id }
         val dailyMixes =
-            SpotifyRecommendationPlanner.buildDailyMixes(
+            MetrofyRecommendationPlanner.buildDailyMixes(
                 profile = profile,
                 tracksById = songsById,
                 relatedBySeedId = emptyMap(),
@@ -714,11 +714,11 @@ class MetrofyRecommendationEngineTest {
         assertTrue(dailyMixes.isNotEmpty())
         val firstMixIds = dailyMixes.first().songs.mapTo(mutableSetOf()) { it.id }
         val daylist =
-            SpotifyRecommendationPlanner.buildDaylist(
+            MetrofyRecommendationPlanner.buildDaylist(
                 profile = profile,
                 songsById = songsById,
                 relatedBySeedId = emptyMap(),
-                period = SpotifyDaylistPeriod.LATE_NIGHT,
+                period = MetrofyDaylistPeriod.LATE_NIGHT,
                 limit = 10,
                 nowMs = nowMs,
                 isWeekend = false,
@@ -739,7 +739,7 @@ class MetrofyRecommendationEngineTest {
                 "electro" to listOf("electro-1", "electro-2", "electro-3"),
             )
         val artistToCommunity = mutableMapOf<String, String>()
-        val tracks = mutableListOf<SpotifyTasteTrack>()
+        val tracks = mutableListOf<TasteTrack>()
         val playlistGroups = mutableMapOf<String, List<String>>()
         communities.forEach { (community, artists) ->
             val songIds = mutableListOf<String>()
@@ -747,21 +747,21 @@ class MetrofyRecommendationEngineTest {
                 repeat(4) { index ->
                     val item = song("$artist-song-$index", artist, artist)
                     artistToCommunity[artist] = community
-                    tracks += SpotifyTasteTrack(item, inPlaylist = true, importedFromSpotify = true)
+                    tracks += TasteTrack(item, inPlaylist = true, importedFromSpotify = true)
                     songIds += item.id
                 }
             }
             playlistGroups["pl-$community"] = songIds
         }
         val profile =
-            SpotifyTasteProfiler.profile(
+            TasteProfiler.profile(
                 tracks = tracks,
                 nowMs = nowMs,
                 playlistSongGroups = playlistGroups,
                 timeZone = TimeZone.UTC,
             )
         val clusters =
-            SpotifyRecommendationPlanner.clusterArtists(
+            MetrofyRecommendationPlanner.clusterArtists(
                 profile = profile,
                 artists = profile.topArtists.filter { it.score > 0.0 },
                 mixCount = 3,
@@ -809,8 +809,8 @@ class MetrofyRecommendationEngineTest {
         releaseYear: Int?,
         isExplicitlyNew: Boolean = false,
         isFromSimilarArtist: Boolean = false,
-    ): SpotifyAlbumReleaseCandidate =
-        SpotifyAlbumReleaseCandidate(
+    ): MetrofyAlbumReleaseCandidate =
+        MetrofyAlbumReleaseCandidate(
             album = album,
             artistId = artistId,
             releaseYear = releaseYear,
@@ -859,22 +859,22 @@ class MetrofyRecommendationEngineTest {
             val listenedSongs = (0 until 4).map { song("listened-$it", listenedId, "Listened Artist") }
             val librarySong = song("library-track", libraryId, "Library Artist")
             val profile =
-                SpotifyTasteProfiler.profile(
+                TasteProfiler.profile(
                     tracks =
-                        listOf(SpotifyTasteTrack(followedSong, liked = true)) +
-                            listenedSongs.map { SpotifyTasteTrack(it, inLibrary = true) } +
-                            listOf(SpotifyTasteTrack(librarySong, inLibrary = true)),
+                        listOf(TasteTrack(followedSong, liked = true)) +
+                            listenedSongs.map { TasteTrack(it, inLibrary = true) } +
+                            listOf(TasteTrack(librarySong, inLibrary = true)),
                     events =
                         listenedSongs.flatMapIndexed { index, item ->
                             List(3) { repeatIndex ->
-                                SpotifyTasteEvent(
+                                TasteEvent(
                                     songId = item.id,
                                     timestampMs = nowMs - (index + repeatIndex + 1) * hourMs,
                                     playTimeMs = 200_000L,
                                 )
                             }
                         },
-                    followedArtists = listOf(SpotifyFollowedArtist(followedId, "Followed Artist")),
+                    followedArtists = listOf(FollowedArtist(followedId, "Followed Artist")),
                     nowMs = nowMs,
                     timeZone = TimeZone.UTC,
                 )
@@ -962,9 +962,9 @@ class MetrofyRecommendationEngineTest {
             val ownId = "UCown00000002"
             BlockedContent.blockArtist(id = blockedId, name = "Blocked Artist")
             val profile =
-                SpotifyTasteProfiler.profile(
-                    tracks = listOf(SpotifyTasteTrack(song("own-song", ownId, "Own Artist"), liked = true)),
-                    followedArtists = listOf(SpotifyFollowedArtist(ownId, "Own Artist")),
+                TasteProfiler.profile(
+                    tracks = listOf(TasteTrack(song("own-song", ownId, "Own Artist"), liked = true)),
+                    followedArtists = listOf(FollowedArtist(ownId, "Own Artist")),
                     nowMs = nowMs,
                     timeZone = TimeZone.UTC,
                 )
@@ -1020,7 +1020,7 @@ class MetrofyRecommendationEngineTest {
     @Test
     fun rankPersonalizedNewReleasesReturnsEmptyWithoutValidCandidates() =
         runWithTestSettings {
-            val profile = SpotifyTasteProfiler.profile(tracks = emptyList(), nowMs = nowMs, timeZone = TimeZone.UTC)
+            val profile = TasteProfiler.profile(tracks = emptyList(), nowMs = nowMs, timeZone = TimeZone.UTC)
             assertTrue(rankPersonalizedNewReleases(profile, emptyMap(), currentYear = 2026).isEmpty())
             val oldReleases =
                 mapOf(
@@ -1042,7 +1042,7 @@ class MetrofyRecommendationEngineTest {
             withTestDatabase { database ->
                 var albumLoaderCalls = 0
                 val engine =
-                    SpotifyRecommendationEngine(
+                    MetrofyRecommendationEngine(
                         radioLoader = { emptyList() },
                         artistReleaseLoader = { emptyList() },
                         nowMs = { recommendationNowMs() },
@@ -1076,7 +1076,7 @@ class MetrofyRecommendationEngineTest {
                 seedLikedSongs(database, artistId, count = 4)
                 val now = recommendationNowMs()
                 val engine =
-                    SpotifyRecommendationEngine(
+                    MetrofyRecommendationEngine(
                         radioLoader = { emptyList() },
                         artistReleaseLoader = { emptyList() },
                         nowMs = { now },

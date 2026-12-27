@@ -36,7 +36,7 @@ import com.materialkolor.score.Score
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.ThemePaletteStyle
 import com.metrolist.shared.ui.haptics.MetrolistHapticsProvider
-import com.metrolist.shared.ui.metrofy.SpotifyDarkColorScheme
+import com.metrolist.shared.ui.metrofy.MetrofyDarkColorScheme
 import com.metrolist.shared.ui.settings.IosAppearanceProvider
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.artworkColors
@@ -99,24 +99,24 @@ fun MetrolistTheme(
     playerDarkColorScheme: ColorScheme? = null,
     content: @Composable () -> Unit,
 ) {
-    val spotifyUi = Settings.shared.spotifyUiEnabled
+    val metrofyUi = Settings.shared.spotifyUiEnabled
     val baseColorScheme =
-        if (spotifyUi) {
-            SpotifyDarkColorScheme
+        if (metrofyUi) {
+            MetrofyDarkColorScheme
         } else {
             colorScheme ?: rememberDynamicColorScheme(seedColor, darkTheme, seedFromArtwork)
         }
     val darkPlayerColorScheme =
-        if (spotifyUi) {
-            SpotifyDarkColorScheme
+        if (metrofyUi) {
+            MetrofyDarkColorScheme
         } else {
             playerDarkColorScheme
                 ?: if (darkTheme && colorScheme == null) baseColorScheme else rememberDynamicColorScheme(seedColor, true, seedFromArtwork)
         }
 
     val colorScheme =
-        remember(baseColorScheme, pureBlack, darkTheme, spotifyUi) {
-            if (!spotifyUi && darkTheme && pureBlack) {
+        remember(baseColorScheme, pureBlack, darkTheme, metrofyUi) {
+            if (!metrofyUi && darkTheme && pureBlack) {
                 baseColorScheme.pureBlack()
             } else {
                 baseColorScheme

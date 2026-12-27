@@ -94,16 +94,16 @@ import org.koin.mp.KoinPlatform
  * Opens a created playlist from the global Metrofy create destination.
  * Null when the host does not provide global navigation, such as previews or iOS.
  */
-val LocalSpotifyOpenPlaylist = staticCompositionLocalOf<((String) -> Unit)?> { null }
+val LocalMetrofyOpenPlaylist = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /** Opens the real device and integrations sheet from the Metrofy mini player. */
-val LocalSpotifyOpenIntegrations = staticCompositionLocalOf<(() -> Unit)?> { null }
+val LocalMetrofyOpenIntegrations = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** Whether a Metrofy create panel is open, so the host lets the panel consume Back. */
-val LocalSpotifyCreateVisible = compositionLocalOf { mutableStateOf(false) }
+val LocalMetrofyCreateVisible = compositionLocalOf { mutableStateOf(false) }
 
 @Composable
-fun SpotifyCreateDestinationOverlay(
+fun MetrofyCreateDestinationOverlay(
     navItemCount: Int,
     onDismiss: () -> Unit,
     onPlaylistCreated: (String) -> Unit,
@@ -152,7 +152,7 @@ fun SpotifyCreateDestinationOverlay(
                     ),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                SpotifyCreateDestinationPanel(
+                MetrofyCreateDestinationPanel(
                     onSelectPlaylist = { showPlaylistDialog = true },
                     modifier =
                         Modifier
@@ -198,7 +198,7 @@ fun SpotifyCreateDestinationOverlay(
     }
 
     if (showPlaylistDialog) {
-        SpotifyCreatePlaylistDialog(
+        MetrofyCreatePlaylistDialog(
             onDismiss = { showPlaylistDialog = false },
             onCreated = { playlistId ->
                 showPlaylistDialog = false
@@ -209,20 +209,20 @@ fun SpotifyCreateDestinationOverlay(
 }
 
 @Composable
-private fun SpotifyCreateDestinationPanel(
+private fun MetrofyCreateDestinationPanel(
     onSelectPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = SpotifyColors.SheetBackground,
-        contentColor = SpotifyColors.TextPrimary,
+        color = MetrofyColors.SheetBackground,
+        contentColor = MetrofyColors.TextPrimary,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         ) {
-            SpotifyCreateDestinationRow(
+            MetrofyCreateDestinationRow(
                 icon = MetrofyIcons.PlaylistNote,
                 title = stringResource(Res.string.playlist),
                 subtitle = stringResource(Res.string.create_playlist),
@@ -233,7 +233,7 @@ private fun SpotifyCreateDestinationPanel(
 }
 
 @Composable
-private fun SpotifyCreateDestinationRow(
+private fun MetrofyCreateDestinationRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -253,13 +253,13 @@ private fun SpotifyCreateDestinationRow(
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(SpotifyColors.ChipUnselected),
+                    .background(MetrofyColors.ChipUnselected),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = SpotifyColors.TextPrimary,
+                tint = MetrofyColors.TextPrimary,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -269,7 +269,7 @@ private fun SpotifyCreateDestinationRow(
         ) {
             Text(
                 text = title,
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -277,7 +277,7 @@ private fun SpotifyCreateDestinationRow(
             )
             Text(
                 text = subtitle,
-                color = SpotifyColors.TextSecondary,
+                color = MetrofyColors.TextSecondary,
                 fontSize = 13.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -287,7 +287,7 @@ private fun SpotifyCreateDestinationRow(
 }
 
 @Composable
-private fun SpotifyCreatePlaylistDialog(
+private fun MetrofyCreatePlaylistDialog(
     onDismiss: () -> Unit,
     onCreated: (String) -> Unit,
 ) {
@@ -306,7 +306,7 @@ private fun SpotifyCreatePlaylistDialog(
     val fieldInteractionSource = remember { MutableInteractionSource() }
     val fieldFocused by fieldInteractionSource.collectIsFocusedAsState()
     val fieldBorderColor by animateColorAsState(
-        targetValue = if (fieldFocused) SpotifyColors.Accent else SpotifyColors.Divider,
+        targetValue = if (fieldFocused) MetrofyColors.Accent else MetrofyColors.Divider,
         animationSpec = tween(durationMillis = 140),
         label = "playlistNameBorder",
     )
@@ -351,13 +351,13 @@ private fun SpotifyCreatePlaylistDialog(
             if (!isCreating) onDismiss()
         },
         shape = RoundedCornerShape(16.dp),
-        containerColor = SpotifyColors.SheetBackground,
-        titleContentColor = SpotifyColors.TextPrimary,
-        textContentColor = SpotifyColors.TextSecondary,
+        containerColor = MetrofyColors.SheetBackground,
+        titleContentColor = MetrofyColors.TextPrimary,
+        textContentColor = MetrofyColors.TextSecondary,
         title = {
             Text(
                 text = stringResource(Res.string.create_playlist),
-                color = SpotifyColors.TextPrimary,
+                color = MetrofyColors.TextPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -369,7 +369,7 @@ private fun SpotifyCreatePlaylistDialog(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(SpotifyColors.Elevated)
+                            .background(MetrofyColors.Elevated)
                             .border(1.dp, fieldBorderColor, RoundedCornerShape(8.dp))
                             .padding(horizontal = 12.dp, vertical = 13.dp),
                     contentAlignment = Alignment.CenterStart,
@@ -377,7 +377,7 @@ private fun SpotifyCreatePlaylistDialog(
                     if (playlistName.isEmpty()) {
                         Text(
                             text = stringResource(Res.string.playlist_name),
-                            color = SpotifyColors.TextSecondary,
+                            color = MetrofyColors.TextSecondary,
                             fontSize = 15.sp,
                         )
                     }
@@ -393,11 +393,11 @@ private fun SpotifyCreatePlaylistDialog(
                         interactionSource = fieldInteractionSource,
                         textStyle =
                             TextStyle(
-                                color = SpotifyColors.TextPrimary,
+                                color = MetrofyColors.TextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                        cursorBrush = SolidColor(SpotifyColors.Accent),
+                        cursorBrush = SolidColor(MetrofyColors.Accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions =
                             KeyboardActions(
@@ -428,7 +428,7 @@ private fun SpotifyCreatePlaylistDialog(
                         )
                         Text(
                             text = stringResource(Res.string.local_playlist),
-                            color = SpotifyColors.TextPrimary,
+                            color = MetrofyColors.TextPrimary,
                             fontSize = 14.sp,
                         )
                     }
@@ -444,14 +444,14 @@ private fun SpotifyCreatePlaylistDialog(
                         )
                     Text(
                         text = destinationLabel,
-                        color = SpotifyColors.TextSecondary,
+                        color = MetrofyColors.TextSecondary,
                         fontSize = 12.sp,
                     )
                 }
                 errorMessage?.let { message ->
                     Text(
                         text = message,
-                        color = SpotifyColors.Negative,
+                        color = MetrofyColors.Negative,
                         fontSize = 12.sp,
                     )
                 }
@@ -462,8 +462,8 @@ private fun SpotifyCreatePlaylistDialog(
                 onClick = { submit() },
                 enabled = canSubmit,
                 shape = RoundedCornerShape(50),
-                color = if (hasValidName) SpotifyColors.TextPrimary else SpotifyColors.Elevated,
-                contentColor = if (hasValidName) SpotifyColors.OnAccent else SpotifyColors.TextSecondary,
+                color = if (hasValidName) MetrofyColors.TextPrimary else MetrofyColors.Elevated,
+                contentColor = if (hasValidName) MetrofyColors.OnAccent else MetrofyColors.TextSecondary,
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
@@ -484,7 +484,7 @@ private fun SpotifyCreatePlaylistDialog(
                 enabled = !isCreating,
                 shape = RoundedCornerShape(50),
                 color = Color.Transparent,
-                contentColor = SpotifyColors.TextSecondary,
+                contentColor = MetrofyColors.TextSecondary,
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),

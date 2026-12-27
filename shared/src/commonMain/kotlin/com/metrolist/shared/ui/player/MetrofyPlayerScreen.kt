@@ -109,23 +109,23 @@ import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.ui.components.BottomSheetState
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.PopupVisibility
-import com.metrolist.shared.ui.components.SleepTimerDialog
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.metrofy.LocalSpotifyShareSong
-import com.metrolist.shared.ui.metrofy.SpotifyActiveDot
-import com.metrolist.shared.ui.metrofy.SpotifyArtwork
-import com.metrolist.shared.ui.metrofy.SpotifyCircleButton
-import com.metrolist.shared.ui.metrofy.SpotifyColors
-import com.metrolist.shared.ui.metrofy.SpotifyExplicitBadge
-import com.metrolist.shared.ui.metrofy.SpotifyIconButton
-import com.metrolist.shared.ui.metrofy.SpotifySaveToggleButton
-import com.metrolist.shared.ui.metrofy.SpotifySavedInSheet
-import com.metrolist.shared.ui.metrofy.SpotifyShareSheet
-import com.metrolist.shared.ui.metrofy.SpotifySwipeFeedbackBanner
+import com.metrolist.shared.ui.metrofy.LocalMetrofyShareSong
+import com.metrolist.shared.ui.metrofy.MetrofyActiveDot
+import com.metrolist.shared.ui.metrofy.MetrofyArtwork
+import com.metrolist.shared.ui.metrofy.MetrofyCircleButton
+import com.metrolist.shared.ui.metrofy.MetrofyColors
+import com.metrolist.shared.ui.metrofy.MetrofyExplicitBadge
+import com.metrolist.shared.ui.metrofy.MetrofyIconButton
+import com.metrolist.shared.ui.metrofy.MetrofySaveToggleButton
+import com.metrolist.shared.ui.metrofy.MetrofySavedInSheet
+import com.metrolist.shared.ui.metrofy.MetrofyShareSheet
+import com.metrolist.shared.ui.metrofy.MetrofySleepTimerSheet
+import com.metrolist.shared.ui.metrofy.MetrofySwipeFeedbackBanner
 import com.metrolist.shared.ui.metrofy.rememberIsSongSavedInLibrary
-import com.metrolist.shared.ui.metrofy.rememberSpotifyHeaderColors
-import com.metrolist.shared.ui.metrofy.rememberSpotifySwipeFeedback
+import com.metrolist.shared.ui.metrofy.rememberMetrofyHeaderColors
+import com.metrolist.shared.ui.metrofy.rememberMetrofySwipeFeedback
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.theme.rememberArtworkSeedColor
 import com.metrolist.shared.viewmodels.PlayerViewModel
@@ -139,7 +139,7 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
-internal fun SpotifyPlayerScreen(
+internal fun MetrofyPlayerScreen(
     viewModel: PlayerViewModel,
     bottomSheetState: BottomSheetState,
     onClose: () -> Unit,
@@ -171,8 +171,8 @@ internal fun SpotifyPlayerScreen(
     val canControlPlayback = !isGuest
     val currentSong = uiState.currentSong
     val artworkUrl = currentSong?.displayThumbnail
-    val headerColors = rememberSpotifyHeaderColors(artworkUrl)
-    val artworkSeedColor = rememberArtworkSeedColor(artworkUrl) ?: SpotifyColors.Elevated
+    val headerColors = rememberMetrofyHeaderColors(artworkUrl)
+    val artworkSeedColor = rememberArtworkSeedColor(artworkUrl) ?: MetrofyColors.Elevated
     val duration = uiState.duration
     val repeatMode = uiState.repeatMode
     val isPlaying = uiState.isPlaying
@@ -233,11 +233,20 @@ internal fun SpotifyPlayerScreen(
     var showPlayerMenu by remember { mutableStateOf(false) }
     var showSongDetails by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var announceRepeatChange by remember { mutableStateOf(false) }
     var showDeviceConnectSheet by remember { mutableStateOf(false) }
     val openCastDialog = platform.rememberCastDialogLauncher { showDeviceConnectSheet = true }
     var shareSheetSong by remember { mutableStateOf<SongItem?>(null) }
     var savedInSheetSong by remember { mutableStateOf<SongItem?>(null) }
-    val feedbackState = rememberSpotifySwipeFeedback()
+    val feedbackState = rememberMetrofySwipeFeedback()
+    val repeatModeFeedback =
+        stringResource(
+            when (repeatMode) {
+                1 -> Res.string.repeat_mode_one
+                2 -> Res.string.repeat_mode_all
+                else -> Res.string.repeat_mode_off
+            },
+        )
     val isSavedInLibrary = rememberIsSongSavedInLibrary(songId = currentSong?.id, isLiked = uiState.isLiked)
     val addedToLikedLabel = stringResource(Res.string.spotify_added_to_liked_songs)
     val changeLabel = stringResource(Res.string.edit)
@@ -290,6 +299,13 @@ internal fun SpotifyPlayerScreen(
 
     SideEffect { onLyricsVisibleChange(uiState.isLyricsVisible) }
 
+    LaunchedEffect(repeatMode) {
+        if (announceRepeatChange) {
+            announceRepeatChange = false
+            feedbackState.show(repeatModeFeedback)
+        }
+    }
+
     LaunchedEffect(bottomSheetState.isCollapsed, bottomSheetState.isDismissed) {
         if ((bottomSheetState.isCollapsed || bottomSheetState.isDismissed) && uiState.isFullscreen) {
             viewModel.setFullscreen(false)
@@ -326,6 +342,7 @@ internal fun SpotifyPlayerScreen(
 
     NavigationBackHandler(enabled = contentActive) {
         when {
+            showSleepTimerDialog -> showSleepTimerDialog = false
             uiState.isQueueVisible -> viewModel.setQueueVisible(false)
             uiState.isLyricsVisible -> viewModel.setLyricsVisible(false)
             else -> onClose()
@@ -339,7 +356,7 @@ internal fun SpotifyPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (showCollapseButton) {
-                    SpotifyIconButton(
+                    MetrofyIconButton(
                         icon = MetrofyIcons.ChevronDown,
                         contentDescription = stringResource(Res.string.spotify_collapse_player),
                         onClick = onClose,
@@ -359,7 +376,7 @@ internal fun SpotifyPlayerScreen(
                 ) {
                     Text(
                         text = stringResource(Res.string.now_playing),
-                        color = SpotifyColors.TextSecondary,
+                        color = MetrofyColors.TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.sp,
@@ -369,7 +386,7 @@ internal fun SpotifyPlayerScreen(
                     if (sourceTitle.isNotBlank()) {
                         Text(
                             text = sourceTitle,
-                            color = SpotifyColors.TextPrimary,
+                            color = MetrofyColors.TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -378,7 +395,7 @@ internal fun SpotifyPlayerScreen(
                         )
                     }
                 }
-                SpotifyIconButton(
+                MetrofyIconButton(
                     icon = MetrofyIcons.MoreVert,
                     contentDescription = stringResource(Res.string.more_options),
                     onClick = { showPlayerMenu = true },
@@ -409,7 +426,7 @@ internal fun SpotifyPlayerScreen(
                             timingOffsetMs = uiState.lyricsOffsetMs,
                             onSeek = viewModel::seekToPosition,
                             isLoading = uiState.isLyricsLoading,
-                            textColor = SpotifyColors.TextPrimary,
+                            textColor = MetrofyColors.TextPrimary,
                             isCasting = castState.isConnected,
                             isBuffering = isPlaybackLoading,
                             modifier = Modifier.fillMaxSize(),
@@ -548,7 +565,7 @@ internal fun SpotifyPlayerScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (previousArtworkUrl != null && showPreviousCover) {
-                                SpotifyArtwork(
+                                MetrofyArtwork(
                                     url = previousArtworkUrl,
                                     modifier =
                                         Modifier
@@ -567,7 +584,7 @@ internal fun SpotifyPlayerScreen(
                                 )
                             }
                             if (nextArtworkUrl != null && showNextCover) {
-                                SpotifyArtwork(
+                                MetrofyArtwork(
                                     url = nextArtworkUrl,
                                     modifier =
                                         Modifier
@@ -585,7 +602,7 @@ internal fun SpotifyPlayerScreen(
                                     contentDescription = nextSong?.title,
                                 )
                             }
-                            SpotifyArtwork(
+                            MetrofyArtwork(
                                 url = artworkUrl,
                                 modifier =
                                     Modifier
@@ -614,7 +631,7 @@ internal fun SpotifyPlayerScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = currentSong.title,
-                            color = SpotifyColors.TextPrimary,
+                            color = MetrofyColors.TextPrimary,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.5).sp,
@@ -630,12 +647,12 @@ internal fun SpotifyPlayerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (currentSong.isExplicit) {
-                                    SpotifyExplicitBadge()
+                                    MetrofyExplicitBadge()
                                 }
                                 if (artistNames.isNotBlank()) {
                                     Text(
                                         text = artistNames,
-                                        color = SpotifyColors.TextSecondary,
+                                        color = MetrofyColors.TextSecondary,
                                         fontSize = 15.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -652,7 +669,7 @@ internal fun SpotifyPlayerScreen(
                             }
                         }
                     }
-                    SpotifySaveToggleButton(
+                    MetrofySaveToggleButton(
                         isSaved = isSavedInLibrary,
                         onClick = {
                             val songItem = currentSong.toSongItem()
@@ -679,7 +696,7 @@ internal fun SpotifyPlayerScreen(
                     viewModel = viewModel,
                     duration = duration,
                     isPlaying = isPlaying,
-                    textBackgroundColor = SpotifyColors.TextSecondary,
+                    textBackgroundColor = MetrofyColors.TextSecondary,
                     canSeek = canControlPlayback,
                     isCasting = false,
                     songId = currentSong?.id,
@@ -696,49 +713,62 @@ internal fun SpotifyPlayerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    SpotifyIconButton(
+                    MetrofyIconButton(
                         icon = MetrofyIcons.Shuffle,
                         contentDescription = stringResource(Res.string.shuffle),
                         onClick = viewModel::toggleShuffle,
-                        tint = if (uiState.isShuffleOn) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                        tint = if (uiState.isShuffleOn) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                         enabled = canControlPlayback,
                         iconSize = 24.dp,
                     )
-                    SpotifyActiveDot(visible = uiState.isShuffleOn)
+                    MetrofyActiveDot(visible = uiState.isShuffleOn)
                 }
-                SpotifyIconButton(
+                MetrofyIconButton(
                     icon = MetrofyIcons.SkipPrevious,
                     contentDescription = stringResource(Res.string.previous),
                     onClick = viewModel::previous,
                     enabled = canControlPlayback,
                     iconSize = 34.dp,
                 )
-                SpotifyCircleButton(
+                MetrofyCircleButton(
                     icon = if (isPlaying) MetrofyIcons.Pause else MetrofyIcons.Play,
                     contentDescription = stringResource(if (isPlaying) Res.string.pause else Res.string.play),
                     onClick = viewModel::togglePlayPause,
                     modifier = Modifier.focusRequester(playPauseFocusRequester),
                     background = Color.White,
-                    tint = SpotifyColors.OnAccent,
+                    tint = MetrofyColors.OnAccent,
                     size = 64.dp,
                     iconSize = 30.dp,
                     enabled = canControlPlayback,
                 )
-                SpotifyIconButton(
+                MetrofyIconButton(
                     icon = MetrofyIcons.SkipNext,
                     contentDescription = stringResource(Res.string.next),
                     onClick = viewModel::next,
                     enabled = canControlPlayback,
                     iconSize = 34.dp,
                 )
-                SpotifyIconButton(
-                    icon = MetrofyIcons.SleepTimer,
-                    contentDescription = stringResource(Res.string.sleep_timer),
-                    onClick = { showSleepTimerDialog = true },
-                    tint = if (sleepTimerState.isActive) SpotifyColors.Accent else SpotifyColors.TextPrimary,
-                    enabled = canControlPlayback && playerConnection != null,
-                    iconSize = 24.dp,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    MetrofyIconButton(
+                        icon = if (repeatMode == 1) MetrofyIcons.RepeatOne else MetrofyIcons.Repeat,
+                        contentDescription =
+                            stringResource(
+                                when (repeatMode) {
+                                    1 -> Res.string.repeat_mode_one
+                                    2 -> Res.string.repeat_mode_all
+                                    else -> Res.string.repeat_mode_off
+                                },
+                            ),
+                        onClick = {
+                            announceRepeatChange = true
+                            viewModel.toggleRepeat()
+                        },
+                        tint = if (repeatMode != 0) MetrofyColors.Accent else MetrofyColors.TextPrimary,
+                        enabled = canControlPlayback,
+                        iconSize = 24.dp,
+                    )
+                    MetrofyActiveDot(visible = repeatMode != 0)
+                }
             }
 
             Row(
@@ -748,11 +778,11 @@ internal fun SpotifyPlayerScreen(
             ) {
                 val showCastButton = !isGuest && platform.supportsCasting && Settings.shared.isPlayerCastButtonVisible
                 if (showCastButton) {
-                    SpotifyIconButton(
+                    MetrofyIconButton(
                         icon = MetrofyIcons.ConnectDevices,
                         contentDescription = stringResource(Res.string.cast),
                         onClick = openCastDialog,
-                        tint = if (castState.isConnected) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                        tint = if (castState.isConnected) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                         iconSize = 24.dp,
                     )
                 } else {
@@ -762,18 +792,26 @@ internal fun SpotifyPlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SpotifyIconButton(
+                    MetrofyIconButton(
+                        icon = MetrofyIcons.SleepTimer,
+                        contentDescription = stringResource(Res.string.sleep_timer),
+                        onClick = { showSleepTimerDialog = true },
+                        tint = if (sleepTimerState.isActive) MetrofyColors.Accent else MetrofyColors.TextPrimary,
+                        enabled = canControlPlayback && playerConnection != null,
+                        iconSize = 22.dp,
+                    )
+                    MetrofyIconButton(
                         icon = MetrofyIcons.Share,
                         contentDescription = stringResource(Res.string.share),
                         onClick = { shareSheetSong = currentSong?.toSongItem() },
-                        tint = SpotifyColors.TextPrimary,
+                        tint = MetrofyColors.TextPrimary,
                         iconSize = 22.dp,
                     )
-                    SpotifyIconButton(
+                    MetrofyIconButton(
                         icon = MetrofyIcons.Queue,
                         contentDescription = stringResource(Res.string.queue),
                         onClick = { viewModel.setQueueVisible(!uiState.isQueueVisible) },
-                        tint = if (uiState.isQueueVisible) SpotifyColors.Accent else SpotifyColors.TextPrimary,
+                        tint = if (uiState.isQueueVisible) MetrofyColors.Accent else MetrofyColors.TextPrimary,
                         iconSize = 22.dp,
                     )
                 }
@@ -806,7 +844,7 @@ internal fun SpotifyPlayerScreen(
                                 .verticalScroll(rememberScrollState()),
                     ) {
                         mainPlayerBody(Modifier.fillMaxWidth().height(mainSectionHeight))
-                        SpotifyLyricsPreviewCard(
+                        MetrofyLyricsPreviewCard(
                             lyrics = validLyrics,
                             currentPositionMs = currentPositionMs + uiState.lyricsOffsetMs,
                             seedColor = artworkSeedColor,
@@ -850,7 +888,7 @@ internal fun SpotifyPlayerScreen(
                     showPlayerMenu = false
                     shareSheetSong = currentSong?.toSongItem()
                 }
-                CompositionLocalProvider(LocalSpotifyShareSong provides openShare) {
+                CompositionLocalProvider(LocalMetrofyShareSong provides openShare) {
                     platform.PlayerMenu(
                         viewModel = viewModel,
                         hasSleepTimerButton = true,
@@ -870,7 +908,10 @@ internal fun SpotifyPlayerScreen(
                                     description = repeatStateDescription,
                                     enabled = canControlPlayback,
                                     selected = repeatMode != 0,
-                                    onClick = viewModel::toggleRepeat,
+                                    onClick = {
+                                        announceRepeatChange = true
+                                        viewModel.toggleRepeat()
+                                    },
                                 ),
                                 PlayerMenuAction(
                                     icon = if (uiState.isLyricsVisible) MetrolistIcons.Filled.Lyrics else MetrolistIcons.Outlined.Lyrics,
@@ -894,7 +935,7 @@ internal fun SpotifyPlayerScreen(
             }
 
             PopupVisibility(visible = showSleepTimerDialog) {
-                SleepTimerDialog(
+                MetrofySleepTimerSheet(
                     state = sleepTimerState,
                     onDismiss = { showSleepTimerDialog = false },
                     onStart = { durationMs, fadeOut, finishCurrentSong ->
@@ -916,7 +957,7 @@ internal fun SpotifyPlayerScreen(
                 )
             }
 
-            SpotifySwipeFeedbackBanner(
+            MetrofySwipeFeedbackBanner(
                 state = feedbackState,
                 modifier =
                     Modifier
@@ -926,7 +967,7 @@ internal fun SpotifyPlayerScreen(
             )
 
             shareSheetSong?.let { song ->
-                SpotifyShareSheet(
+                MetrofyShareSheet(
                     song = song,
                     lyrics = if (currentSong?.id == song.id) uiState.lyrics else emptyList(),
                     onDismiss = { shareSheetSong = null },
@@ -935,7 +976,7 @@ internal fun SpotifyPlayerScreen(
                 )
             }
             savedInSheetSong?.let { sheetSong ->
-                SpotifySavedInSheet(
+                MetrofySavedInSheet(
                     song = sheetSong,
                     onDismiss = { savedInSheetSong = null },
                     onSaved = { feedbackState.show(changesSavedLabel) },
@@ -946,7 +987,7 @@ internal fun SpotifyPlayerScreen(
 }
 
 @Composable
-private fun SpotifyLyricsPreviewCard(
+private fun MetrofyLyricsPreviewCard(
     lyrics: List<LyricsEntry>,
     currentPositionMs: Long,
     seedColor: Color,
@@ -974,7 +1015,7 @@ private fun SpotifyLyricsPreviewCard(
         modifier = modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onExpand),
         shape = RoundedCornerShape(16.dp),
         color = cardColor,
-        contentColor = SpotifyColors.TextPrimary,
+        contentColor = MetrofyColors.TextPrimary,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -986,7 +1027,7 @@ private fun SpotifyLyricsPreviewCard(
             ) {
                 Text(
                     text = stringResource(Res.string.lyrics),
-                    color = SpotifyColors.TextPrimary,
+                    color = MetrofyColors.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
@@ -995,7 +1036,7 @@ private fun SpotifyLyricsPreviewCard(
                     onClick = onExpand,
                     shape = CircleShape,
                     color = Color.Black.copy(alpha = 0.28f),
-                    contentColor = SpotifyColors.TextPrimary,
+                    contentColor = MetrofyColors.TextPrimary,
                     modifier = Modifier.size(32.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1014,9 +1055,9 @@ private fun SpotifyLyricsPreviewCard(
                             text = entry.text,
                             color =
                                 if (index == 0) {
-                                    SpotifyColors.TextPrimary
+                                    MetrofyColors.TextPrimary
                                 } else {
-                                    SpotifyColors.TextPrimary.copy(alpha = 0.72f)
+                                    MetrofyColors.TextPrimary.copy(alpha = 0.72f)
                                 },
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
@@ -1029,7 +1070,7 @@ private fun SpotifyLyricsPreviewCard(
             } else {
                 Text(
                     text = stringResource(Res.string.show_lyrics),
-                    color = SpotifyColors.TextPrimary.copy(alpha = 0.82f),
+                    color = MetrofyColors.TextPrimary.copy(alpha = 0.82f),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

@@ -30,11 +30,13 @@ import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.artworkExplicitness
 import com.metrolist.shared.model.toEntity
 import com.metrolist.shared.playlist.PlaylistChanges
-import com.metrolist.shared.recommendations.SpotifyRecommendationEngine
+import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
 import io.ktor.http.Url
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -51,6 +53,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.getString
+import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -97,14 +100,196 @@ class PlaylistImportManager(
             block()
         }
 
+    fun isNetworkConnected(): Boolean = rateLimitController.isConnected()
+
+    fun isUnderThrottlePressure(): Boolean = rateLimitController.isUnderThrottlePressure()
+
+    private enum class ResolutionRoute {
+        STEP1,
+        STEP2,
+        STEP3,
+        STEP4,
+        STEP5,
+    }
+
+    private class ResolutionStatsCollector {
+        private val lock = SynchronizedObject()
+        private val counts = IntArray(9)
+        private val prefetchedTrackKeys = HashSet<String>()
+        private var httpRequests = 0
+        private var networkAttemptedTracks = 0
+
+        fun markPrefetched(trackKey: String) {
+            synchronized(lock) { prefetchedTrackKeys.add(trackKey) }
+        }
+
+        fun recordHttpRequests(count: Int) {
+            synchronized(lock) { httpRequests += count }
+        }
+
+        fun recordNetworkTrackAttempt() {
+            synchronized(lock) { networkAttemptedTracks++ }
+        }
+
+        fun recordCacheHit(trackKey: String?) {
+            synchronized(lock) {
+                if (trackKey != null && prefetchedTrackKeys.remove(trackKey)) {
+                    counts[3]++
+                } else {
+                    counts[0]++
+                }
+            }
+        }
+
+        fun recordLocalLibrary() {
+            synchronized(lock) { counts[1]++ }
+        }
+
+        fun recordCandidatePool() {
+            synchronized(lock) { counts[2]++ }
+        }
+
+        fun recordLadderRoute(route: ResolutionRoute?) {
+            val index =
+                when (route) {
+                    ResolutionRoute.STEP1 -> 4
+                    ResolutionRoute.STEP2 -> 5
+                    ResolutionRoute.STEP3 -> 6
+                    ResolutionRoute.STEP4 -> 7
+                    ResolutionRoute.STEP5 -> 8
+                    null -> return
+                }
+            synchronized(lock) { counts[index]++ }
+        }
+
+        fun snapshot(): ImportResolutionStats =
+            synchronized(lock) {
+                ImportResolutionStats(
+                    fastPathCache = counts[0],
+                    fastPathLocalLibrary = counts[1],
+                    fastPathCandidatePool = counts[2],
+                    fastPathAlbumPrefetch = counts[3],
+                    step1Song = counts[4],
+                    step2Album = counts[5],
+                    step3Qualified = counts[6],
+                    step4Unfiltered = counts[7],
+                    step5Video = counts[8],
+                    httpRequestCount = httpRequests,
+                    networkAttemptedTracks = networkAttemptedTracks,
+                )
+            }
+    }
+
+    private suspend fun countUncachedTracks(
+        tracks: List<CsvTrack>,
+        cached: Map<String, SongItem>,
+    ): Int {
+        var count = 0
+        for (track in tracks) {
+            if (track.isResolvedLocalReference) continue
+            val key = track.matchKey()
+            if (cached.containsKey(key)) continue
+            if (getSessionCachedMatch(key) != null) continue
+            count++
+        }
+        return count
+    }
+
+    private fun logResolutionStats(stats: ResolutionStatsCollector) {
+        val snapshot = stats.snapshot()
+        if (snapshot.httpRequestCount <= 0) return
+        val averageScaled = (snapshot.averageRequestsPerNetworkTrack * 100.0).roundToInt()
+        val averageText = "${averageScaled / 100}.${(averageScaled % 100).toString().padStart(2, '0')}"
+        rateLimitController.debugBlockLogger?.invoke(
+            "Import stats: httpRequests=${snapshot.httpRequestCount} " +
+                "networkTracks=${snapshot.networkAttemptedTracks} avgReqPerTrack=$averageText " +
+                "fastCache=${snapshot.fastPathCache} fastPool=${snapshot.fastPathCandidatePool} " +
+                "fastAlbum=${snapshot.fastPathAlbumPrefetch}",
+        )
+    }
+
+    private class SearchCandidatePool {
+        private data class Entry(
+            val song: SongItem,
+            val trackNumber: Int? = null,
+            val isFromAlbum: Boolean = false,
+        )
+
+        private val mutex = Mutex()
+        private val byTitle = HashMap<String, LinkedHashMap<String, Entry>>()
+
+        suspend fun index(songs: List<SongItem>) {
+            if (songs.isEmpty()) return
+            val entries = songs.map { Entry(it) }
+            mutex.withLock {
+                entries.forEach(::addLocked)
+            }
+        }
+
+        suspend fun indexAlbumTracks(songs: List<SongItem>) {
+            if (songs.isEmpty()) return
+            mutex.withLock {
+                songs.forEachIndexed { index, song ->
+                    addLocked(
+                        Entry(
+                            song = song,
+                            trackNumber = song.trackNumber ?: (index + 1),
+                            isFromAlbum = true,
+                        ),
+                    )
+                }
+            }
+        }
+
+        private fun addLocked(entry: Entry) {
+            val song = entry.song
+            val keys =
+                listOf(
+                    TrackMatchScorer.normalizeFold(TrackMatchScorer.cleanSearchTitle(song.title)),
+                    TrackMatchScorer.normalizeFold(song.title),
+                ).filter(String::isNotEmpty).distinct()
+            keys.forEach { key ->
+                val bucket = byTitle.getOrPut(key) { LinkedHashMap() }
+                val existing = bucket[song.id]
+                if (existing == null || (!existing.isFromAlbum && entry.isFromAlbum)) {
+                    bucket[song.id] = entry
+                }
+            }
+        }
+
+        suspend fun candidatesFor(track: CsvTrack): List<SongMatchEngine.Candidate> {
+            val titleKeys =
+                listOf(
+                    TrackMatchScorer.normalizeFold(TrackMatchScorer.cleanSearchTitle(track.title)),
+                    TrackMatchScorer.normalizeFold(track.title),
+                ).filter(String::isNotEmpty).distinct()
+            if (titleKeys.isEmpty()) return emptyList()
+            return mutex.withLock {
+                val seen = LinkedHashMap<String, SongMatchEngine.Candidate>()
+                titleKeys.forEach { key ->
+                    byTitle[key]?.values?.forEach { entry ->
+                        seen.getOrPut(entry.song.id) {
+                            SongMatchEngine.Candidate(
+                                song = entry.song,
+                                trackNumber = entry.trackNumber,
+                                isFromAlbum = entry.isFromAlbum,
+                            )
+                        }
+                    }
+                }
+                seen.values.toList()
+            }
+        }
+    }
+
     private fun resolvePauseReason(
         hasPending: Boolean,
         anyRateLimited: Boolean,
     ): PendingImportPauseReason? =
         when {
             !hasPending -> null
-            anyRateLimited -> PendingImportPauseReason.RATE_LIMITED
             !rateLimitController.isConnected() -> PendingImportPauseReason.NETWORK
+            anyRateLimited -> PendingImportPauseReason.RATE_LIMITED
             else -> PendingImportPauseReason.YOUTUBE_UNAVAILABLE
         }
 
@@ -167,10 +352,23 @@ class PlaylistImportManager(
                     CachedImportMatches(emptyMap())
                 }
             val cached = cachedMatches.songs.toMutableMap()
+            rateLimitController.beginImportSession(countUncachedTracks(importTracks, cached))
             val manualOverrideSongIds = cachedMatches.manualOverrideSongIds
             val localLibraryIndex = loadLocalLibraryIndex(includeLocalFiles = allowLocalSongs)
             val sessionHolder = LazyImportSearchSession { repository.createImportSearchSession() }
             val albumCache = AlbumLookupCache()
+            val candidatePool = SearchCandidatePool()
+            val stats = ResolutionStatsCollector()
+            val albumExpansionTracker =
+                AlbumExpansionTracker(
+                    tracks = importTracks,
+                    albumCache = albumCache,
+                    candidatePool = candidatePool,
+                    cacheMutex = cacheMutex,
+                    cached = cached,
+                    sessionHolder = sessionHolder,
+                    stats = stats,
+                )
             try {
                 prefetchAlbumsForTracks(
                     tracks = importTracks,
@@ -180,6 +378,8 @@ class PlaylistImportManager(
                     allowLocalSongs = allowLocalSongs,
                     sessionHolder = sessionHolder,
                     albumCache = albumCache,
+                    candidatePool = candidatePool,
+                    stats = stats,
                     total = importTracks.size,
                     onCoolingDown = onCoolingDown,
                 )
@@ -192,7 +392,13 @@ class PlaylistImportManager(
                     var importAbortedByFailure = false
                     var importAbortRateLimited = false
                     val results = arrayOfNulls<ResolvedTrackResult>(importTracks.size)
-                    List(minOf(MAX_RESOLVE_CONCURRENCY, importTracks.size)) {
+                    val workerCount =
+                        if (rateLimitController.isLargeImportMode || rateLimitController.isUnderThrottlePressure()) {
+                            1
+                        } else {
+                            minOf(MAX_RESOLVE_CONCURRENCY, importTracks.size)
+                        }
+                    List(workerCount) {
                         async {
                             while (true) {
                                 ensureActive()
@@ -214,21 +420,22 @@ class PlaylistImportManager(
                                             rateLimited = abortRateLimited,
                                         )
                                     } else {
+                                        val cachedSong = cacheMutex.withLock { cached[trackKey] }
                                         val fastMatch =
-                                            cacheMutex.withLock {
-                                                resolveFromFastPaths(
-                                                    track = track,
-                                                    trackKey = trackKey,
-                                                    cached = cached,
-                                                    localLibraryIndex = localLibraryIndex,
-                                                    allowLocalSongs = allowLocalSongs,
-                                                    manualOverrideSongIds = manualOverrideSongIds,
-                                                    sessionHolder = sessionHolder,
-                                                    onCooldown = { resumeAtMs ->
-                                                        onCoolingDown(resumeAtMs, completed, importTracks.size)
-                                                    },
-                                                )
-                                            }
+                                            resolveFromFastPaths(
+                                                track = track,
+                                                trackKey = trackKey,
+                                                cached = cachedSong?.let { mapOf(trackKey to it) } ?: emptyMap(),
+                                                localLibraryIndex = localLibraryIndex,
+                                                allowLocalSongs = allowLocalSongs,
+                                                manualOverrideSongIds = manualOverrideSongIds,
+                                                sessionHolder = sessionHolder,
+                                                candidatePool = candidatePool,
+                                                stats = stats,
+                                                onCooldown = { resumeAtMs ->
+                                                    onCoolingDown(resumeAtMs, completed, importTracks.size)
+                                                },
+                                            )
                                         fastMatch
                                             ?: resolveWithInFlightDeduplication(
                                                 track = track,
@@ -237,6 +444,9 @@ class PlaylistImportManager(
                                                 albumCache = albumCache,
                                                 inFlightMutex = inFlightMutex,
                                                 inFlight = inFlight,
+                                                candidatePool = candidatePool,
+                                                albumExpansionTracker = albumExpansionTracker,
+                                                stats = stats,
                                                 onCooldown = { resumeAtMs -> onCoolingDown(resumeAtMs, completed, importTracks.size) },
                                             )
                                     }
@@ -247,6 +457,7 @@ class PlaylistImportManager(
                                     )
                                 val resolvedSong = result.song
                                 if (resolvedSong != null && !result.searchFailed) {
+                                    albumExpansionTracker.markResolved(track)
                                     cacheMutex.withLock { cached[trackKey] = resolvedSong }
                                     if (result.confidence == SongMatchEngine.Confidence.SURE) {
                                         putSessionCachedMatch(trackKey, resolvedSong)
@@ -307,6 +518,7 @@ class PlaylistImportManager(
                 }
             } finally {
                 withContext(NonCancellable) {
+                    logResolutionStats(stats)
                     sessionHolder.close()
                 }
             }
@@ -678,7 +890,7 @@ class PlaylistImportManager(
             if (importedSongCount > 0) {
                 withContext(NonCancellable) {
                     if (local?.isLocal == true) PlaylistChanges.notifyChanged(local.id)
-                    SpotifyRecommendationEngine.default.invalidate()
+                    MetrofyRecommendationEngine.default.invalidate()
                 }
             }
         }
@@ -722,6 +934,9 @@ class PlaylistImportManager(
         onResolving: (resolved: Int, total: Int, currentTrack: CsvTrack?) -> Unit = { _, _, _ -> },
         onSaving: (imported: Int, total: Int, currentSong: SongItem?) -> Unit = { _, _, _ -> },
         onCoolingDown: (resumeAtEpochMs: Long, resolved: Int, total: Int) -> Unit = { _, _, _ -> },
+        onPlaylistReady: ((playlistId: String, importedSoFar: Int) -> Unit)? = null,
+        appendToExisting: Boolean = false,
+        priorSongOccurrences: Map<String, Int> = emptyMap(),
     ): Result<ProgressiveImportResult> {
         if (destination.isRemote) return Result.failure(IllegalArgumentException("Remote imports use the synced path"))
         if (name.isBlank()) return Result.failure(ImportException(ImportErrorKey.EmptyInput))
@@ -731,7 +946,15 @@ class PlaylistImportManager(
         }
         return withImportPriority {
             if (destination == Destination.Favorites) {
-                importFavoritesProgressively(name, tracks, provider, onResolving, onSaving, onCoolingDown)
+                importFavoritesProgressively(
+                    name = name,
+                    tracks = tracks,
+                    provider = provider,
+                    onResolving = onResolving,
+                    onSaving = onSaving,
+                    onCoolingDown = onCoolingDown,
+                    onPlaylistReady = onPlaylistReady,
+                )
             } else {
                 importLocalPlaylistProgressively(
                     name = name,
@@ -744,6 +967,9 @@ class PlaylistImportManager(
                     onResolving = onResolving,
                     onSaving = onSaving,
                     onCoolingDown = onCoolingDown,
+                    onPlaylistReady = onPlaylistReady,
+                    appendToExisting = appendToExisting,
+                    priorSongOccurrences = priorSongOccurrences,
                 )
             }
         }
@@ -893,7 +1119,7 @@ class PlaylistImportManager(
         ImportManualMatchOverrides.setOverride(provider.name, trackKey, newSong.id)
         putSessionCachedMatch(trackKey, newSong)
         PlaylistChanges.notifyChanged(playlistId)
-        SpotifyRecommendationEngine.default.invalidate()
+        MetrofyRecommendationEngine.default.invalidate()
         return true
     }
 
@@ -937,7 +1163,7 @@ class PlaylistImportManager(
         )
         putSessionCachedMatch(trackKey, autoSong)
         PlaylistChanges.notifyChanged(playlistId)
-        SpotifyRecommendationEngine.default.invalidate()
+        MetrofyRecommendationEngine.default.invalidate()
         return autoSong
     }
 
@@ -974,6 +1200,9 @@ class PlaylistImportManager(
         onResolving: (resolved: Int, total: Int, currentTrack: CsvTrack?) -> Unit,
         onSaving: (imported: Int, total: Int, currentSong: SongItem?) -> Unit,
         onCoolingDown: (resumeAtEpochMs: Long, resolved: Int, total: Int) -> Unit,
+        onPlaylistReady: ((playlistId: String, importedSoFar: Int) -> Unit)?,
+        appendToExisting: Boolean,
+        priorSongOccurrences: Map<String, Int> = emptyMap(),
     ): Result<ProgressiveImportResult> {
         val now = Clock.System.now().toLocalDateTime(TimeZone.UTC)
         val normalizedCover = coverUrl?.takeIf(String::isNotBlank)
@@ -1023,42 +1252,74 @@ class PlaylistImportManager(
         val pending = mutableListOf<CsvTrack>()
         val reviewTracks = mutableListOf<TrackReviewEntry>()
         val requestedCounts = mutableMapOf<String, Int>()
+        if (priorSongOccurrences.isNotEmpty()) {
+            requestedCounts.putAll(priorSongOccurrences)
+        } else if (appendToExisting && destination is Destination.EXISTING) {
+            database.dao().playlistSongMaps(destination.playlist.id, 0).forEach { map ->
+                requestedCounts[map.songId] = requestedCounts.getOrElse(map.songId) { 0 } + 1
+            }
+        }
         var pausedForRateLimit = false
+        val committedSongCounts = mutableMapOf<String, Int>()
 
         fun nextOccurrence(song: SongItem): Int = (requestedCounts.getOrElse(song.id) { 0 } + 1).also { requestedCounts[song.id] = it }
 
         val cacheProvider = provider ?: ImportSourceType.FILE_OR_TEXT
         val cachedMatches = loadCachedImportMatches(playlist.id, cacheProvider)
         val mutableCache = cachedMatches.songs.toMutableMap()
+        rateLimitController.beginImportSession(countUncachedTracks(tracks, mutableCache))
         val manualOverrideSongIds = cachedMatches.manualOverrideSongIds
         val localLibraryIndex = loadLocalLibraryIndex(includeLocalFiles = true)
         val sessionHolder = LazyImportSearchSession { repository.createImportSearchSession() }
         val albumCache = AlbumLookupCache()
+        val cacheMutex = Mutex()
+        val candidatePool = SearchCandidatePool()
+        val stats = ResolutionStatsCollector()
+        val albumExpansionTracker =
+            AlbumExpansionTracker(
+                tracks = tracks,
+                albumCache = albumCache,
+                candidatePool = candidatePool,
+                cacheMutex = cacheMutex,
+                cached = mutableCache,
+                sessionHolder = sessionHolder,
+                stats = stats,
+            )
         var processedCount = 0
         var firstFallbackThumbnail: String? = null
         var resolvedAny = false
         return try {
-            prefetchAlbumsForTracks(
-                tracks = tracks,
-                cached = mutableCache,
-                manualOverrideSongIds = manualOverrideSongIds,
-                localLibraryIndex = localLibraryIndex,
-                allowLocalSongs = true,
-                sessionHolder = sessionHolder,
-                albumCache = albumCache,
-                total = tracks.size,
-                onCoolingDown = onCoolingDown,
-            )
-            val chunks = tracks.chunked(LOCAL_IMPORT_CHUNK_SIZE)
+            val prefetchBeforeFirstChunk = tracks.size <= FIRST_LOCAL_IMPORT_CHUNK_SIZE
+            if (prefetchBeforeFirstChunk) {
+                prefetchAlbumsForTracks(
+                    tracks = tracks,
+                    cached = mutableCache,
+                    manualOverrideSongIds = manualOverrideSongIds,
+                    localLibraryIndex = localLibraryIndex,
+                    allowLocalSongs = true,
+                    sessionHolder = sessionHolder,
+                    albumCache = albumCache,
+                    candidatePool = candidatePool,
+                    stats = stats,
+                    total = tracks.size,
+                    onCoolingDown = onCoolingDown,
+                )
+            }
+            var albumsPrefetched = prefetchBeforeFirstChunk
+            val chunks = progressiveImportChunks(tracks)
             for ((chunkIndex, chunk) in chunks.withIndex()) {
                 val resolvedChunk =
                     resolveTrackChunk(
                         chunk = chunk,
                         cached = mutableCache,
+                        cacheMutex = cacheMutex,
                         manualOverrideSongIds = manualOverrideSongIds,
                         localLibraryIndex = localLibraryIndex,
                         sessionHolder = sessionHolder,
                         albumCache = albumCache,
+                        candidatePool = candidatePool,
+                        albumExpansionTracker = albumExpansionTracker,
+                        stats = stats,
                         completedBefore = processedCount,
                         total = tracks.size,
                         onResolving = onResolving,
@@ -1159,6 +1420,7 @@ class PlaylistImportManager(
                                     )
                                 ) {
                                     committedCount++
+                                    committedSongCounts[song.id] = (committedSongCounts[song.id] ?: 0) + 1
                                     nextPosition++
                                 }
                                 cacheRows += ImportTrackMatch(playlist.id, cacheProvider.name, track.matchKey(), song.id)
@@ -1172,6 +1434,10 @@ class PlaylistImportManager(
                     }
                     importedSongCount += committedCount
                     resumablePlaylist = playlist
+                    if (committedCount > 0) {
+                        PlaylistChanges.notifyChanged(playlist.id)
+                        onPlaylistReady?.invoke(playlist.id, importedSongCount)
+                    }
                     onSaving(importedSongCount, tracks.size, lastSong)
                 } else {
                     onSaving(importedSongCount, tracks.size, null)
@@ -1181,6 +1447,24 @@ class PlaylistImportManager(
                         pending += chunks[remainingIndex]
                     }
                     break
+                }
+                if (chunkIndex == 0 && !albumsPrefetched) {
+                    albumsPrefetched = true
+                    if (!rateLimitController.isUnderThrottlePressure() && tracks.size > FIRST_LOCAL_IMPORT_CHUNK_SIZE) {
+                        prefetchAlbumsForTracks(
+                            tracks = tracks.drop(FIRST_LOCAL_IMPORT_CHUNK_SIZE),
+                            cached = mutableCache,
+                            manualOverrideSongIds = manualOverrideSongIds,
+                            localLibraryIndex = localLibraryIndex,
+                            allowLocalSongs = true,
+                            sessionHolder = sessionHolder,
+                            albumCache = albumCache,
+                            candidatePool = candidatePool,
+                            stats = stats,
+                            total = tracks.size,
+                            onCoolingDown = onCoolingDown,
+                        )
+                    }
                 }
             }
             val hasPending = pending.isNotEmpty()
@@ -1196,6 +1480,8 @@ class PlaylistImportManager(
                     pausedForRateLimit = hasPending && pausedForRateLimit,
                     pauseReason = pauseReason,
                     resumeAfterEpochMs = if (hasPending) rateLimitController.currentCooldownUntilMs else 0L,
+                    resolutionStats = stats.snapshot(),
+                    committedSongCounts = committedSongCounts.toMap(),
                 ),
             )
         } catch (error: CancellationException) {
@@ -1219,10 +1505,11 @@ class PlaylistImportManager(
         } finally {
             val local = resumablePlaylist
             withContext(NonCancellable) {
+                logResolutionStats(stats)
                 sessionHolder.close()
                 if (local?.isLocal == true && importedSongCount > 0) {
                     PlaylistChanges.notifyChanged(local.id)
-                    SpotifyRecommendationEngine.default.invalidate()
+                    MetrofyRecommendationEngine.default.invalidate()
                 }
             }
         }
@@ -1235,6 +1522,7 @@ class PlaylistImportManager(
         onResolving: (resolved: Int, total: Int, currentTrack: CsvTrack?) -> Unit,
         onSaving: (imported: Int, total: Int, currentSong: SongItem?) -> Unit,
         onCoolingDown: (resumeAtEpochMs: Long, resolved: Int, total: Int) -> Unit,
+        onPlaylistReady: ((playlistId: String, importedSoFar: Int) -> Unit)?,
     ): Result<ProgressiveImportResult> {
         val now = Clock.System.now().toLocalDateTime(TimeZone.UTC)
         val playlist = PlaylistEntity(id = "favorites", name = name.ifBlank { getString(Res.string.favorites) }, isLocal = true)
@@ -1245,6 +1533,7 @@ class PlaylistImportManager(
         var importedSongCount = 0
         var persistedSongCount = 0
         var resolvedSongCount = 0
+        val committedSongCounts = mutableMapOf<String, Int>()
         val unresolved = mutableListOf<CsvTrack>()
         val pending = mutableListOf<CsvTrack>()
         val reviewTracks = mutableListOf<TrackReviewEntry>()
@@ -1253,35 +1542,59 @@ class PlaylistImportManager(
         val cacheProvider = provider ?: ImportSourceType.FILE_OR_TEXT
         val cachedMatches = loadCachedImportMatches(PlaylistEntity.LIKED_PLAYLIST_ID, cacheProvider)
         val mutableCache = cachedMatches.songs.toMutableMap()
+        rateLimitController.beginImportSession(countUncachedTracks(tracks, mutableCache))
         val manualOverrideSongIds = cachedMatches.manualOverrideSongIds
         val localLibraryIndex = loadLocalLibraryIndex(includeLocalFiles = true)
         val sessionHolder = LazyImportSearchSession { repository.createImportSearchSession() }
         val albumCache = AlbumLookupCache()
+        val cacheMutex = Mutex()
+        val candidatePool = SearchCandidatePool()
+        val stats = ResolutionStatsCollector()
+        val albumExpansionTracker =
+            AlbumExpansionTracker(
+                tracks = tracks,
+                albumCache = albumCache,
+                candidatePool = candidatePool,
+                cacheMutex = cacheMutex,
+                cached = mutableCache,
+                sessionHolder = sessionHolder,
+                stats = stats,
+            )
 
         return try {
-            prefetchAlbumsForTracks(
-                tracks = tracks,
-                cached = mutableCache,
-                manualOverrideSongIds = manualOverrideSongIds,
-                localLibraryIndex = localLibraryIndex,
-                allowLocalSongs = true,
-                sessionHolder = sessionHolder,
-                albumCache = albumCache,
-                total = tracks.size,
-                onCoolingDown = onCoolingDown,
-            )
+            val prefetchBeforeFirstChunk = tracks.size <= FIRST_LOCAL_IMPORT_CHUNK_SIZE
+            if (prefetchBeforeFirstChunk) {
+                prefetchAlbumsForTracks(
+                    tracks = tracks,
+                    cached = mutableCache,
+                    manualOverrideSongIds = manualOverrideSongIds,
+                    localLibraryIndex = localLibraryIndex,
+                    allowLocalSongs = true,
+                    sessionHolder = sessionHolder,
+                    albumCache = albumCache,
+                    candidatePool = candidatePool,
+                    stats = stats,
+                    total = tracks.size,
+                    onCoolingDown = onCoolingDown,
+                )
+            }
+            var albumsPrefetched = prefetchBeforeFirstChunk
             SongLikeState.withImportVoteSync {
-                val chunks = tracks.chunked(LOCAL_IMPORT_CHUNK_SIZE)
+                val chunks = progressiveImportChunks(tracks)
                 for ((chunkIndex, chunk) in chunks.withIndex()) {
                     if (SongLikeState.activateCurrentAccount() != account) throw CancellationException("YouTube account changed")
                     val resolvedChunk =
                         resolveTrackChunk(
                             chunk = chunk,
                             cached = mutableCache,
+                            cacheMutex = cacheMutex,
                             manualOverrideSongIds = manualOverrideSongIds,
                             localLibraryIndex = localLibraryIndex,
                             sessionHolder = sessionHolder,
                             albumCache = albumCache,
+                            candidatePool = candidatePool,
+                            albumExpansionTracker = albumExpansionTracker,
+                            stats = stats,
                             completedBefore = processedCount,
                             total = tracks.size,
                             onResolving = onResolving,
@@ -1369,6 +1682,9 @@ class PlaylistImportManager(
                         }
                         if (newSongs.isNotEmpty()) {
                             persistedSongCount += newSongs.size
+                            newSongs.forEach { song ->
+                                committedSongCounts[song.id] = (committedSongCounts[song.id] ?: 0) + 1
+                            }
                             val newlyLiked = newSongs.filter { it.id in newLikeIds }
                             if (newlyLiked.isNotEmpty()) {
                                 importedSongCount += newlyLiked.size
@@ -1381,12 +1697,36 @@ class PlaylistImportManager(
                             }
                         }
                     }
+                    if (newSongs.isNotEmpty()) {
+                        PlaylistChanges.notifyChanged(PlaylistEntity.LIKED_PLAYLIST_ID)
+                        if (importedSongCount > 0) {
+                            onPlaylistReady?.invoke(PlaylistEntity.LIKED_PLAYLIST_ID, importedSongCount)
+                        }
+                    }
                     onSaving(importedSongCount, tracks.size, newSongs.lastOrNull())
                     if (pendingChunk.isNotEmpty()) {
                         for (remainingIndex in chunkIndex + 1 until chunks.size) {
                             pending += chunks[remainingIndex]
                         }
                         break
+                    }
+                    if (chunkIndex == 0 && !albumsPrefetched) {
+                        albumsPrefetched = true
+                        if (!rateLimitController.isUnderThrottlePressure() && tracks.size > FIRST_LOCAL_IMPORT_CHUNK_SIZE) {
+                            prefetchAlbumsForTracks(
+                                tracks = tracks.drop(FIRST_LOCAL_IMPORT_CHUNK_SIZE),
+                                cached = mutableCache,
+                                manualOverrideSongIds = manualOverrideSongIds,
+                                localLibraryIndex = localLibraryIndex,
+                                allowLocalSongs = true,
+                                sessionHolder = sessionHolder,
+                                albumCache = albumCache,
+                                candidatePool = candidatePool,
+                                stats = stats,
+                                total = tracks.size,
+                                onCoolingDown = onCoolingDown,
+                            )
+                        }
                     }
                 }
                 val hasPending = pending.isNotEmpty()
@@ -1407,6 +1747,8 @@ class PlaylistImportManager(
                         pausedForRateLimit = hasPending && pausedForRateLimit,
                         pauseReason = pauseReason,
                         resumeAfterEpochMs = if (hasPending) rateLimitController.currentCooldownUntilMs else 0L,
+                        resolutionStats = stats.snapshot(),
+                        committedSongCounts = committedSongCounts.toMap(),
                     ),
                 )
             }
@@ -1442,10 +1784,109 @@ class PlaylistImportManager(
             )
         } finally {
             withContext(NonCancellable) {
+                logResolutionStats(stats)
                 sessionHolder.close()
                 if (persistedSongCount > 0) {
                     PlaylistChanges.notifyChanged(PlaylistEntity.LIKED_PLAYLIST_ID)
-                    SpotifyRecommendationEngine.default.invalidate()
+                    MetrofyRecommendationEngine.default.invalidate()
+                }
+            }
+        }
+    }
+
+    private inner class AlbumExpansionTracker(
+        tracks: List<CsvTrack>,
+        private val albumCache: AlbumLookupCache,
+        private val candidatePool: SearchCandidatePool,
+        private val cacheMutex: Mutex,
+        private val cached: MutableMap<String, SongItem>,
+        private val sessionHolder: LazyImportSearchSession,
+        private val stats: ResolutionStatsCollector? = null,
+    ) {
+        private val mutex = Mutex()
+        private val clusterTracks = HashMap<String, LinkedHashMap<String, CsvTrack>>()
+        private val resolvedKeys = HashSet<String>()
+        private val expandedAlbumIds = HashSet<String>()
+
+        init {
+            tracks.forEach { track ->
+                val clusterKey = albumClusterKey(track) ?: return@forEach
+                clusterTracks.getOrPut(clusterKey) { LinkedHashMap() }[track.matchKey()] = track
+            }
+        }
+
+        suspend fun markResolved(track: CsvTrack) {
+            mutex.withLock { resolvedKeys.add(track.matchKey()) }
+        }
+
+        suspend fun hasUnresolvedSiblings(track: CsvTrack): Boolean {
+            val clusterKey = albumClusterKey(track) ?: return false
+            return mutex.withLock {
+                val cluster = clusterTracks[clusterKey] ?: return@withLock false
+                val unresolvedCount =
+                    cluster.values.count { sibling ->
+                        val key = sibling.matchKey()
+                        key !in resolvedKeys &&
+                            sibling.videoId.isNullOrBlank() &&
+                            !sibling.isResolvedLocalReference
+                    }
+                unresolvedCount >= 2
+            }
+        }
+
+        suspend fun maybeExpandForStep1(
+            track: CsvTrack,
+            song: SongItem,
+            onCooldown: (resumeAtEpochMs: Long) -> Unit,
+        ) {
+            val albumId = song.album?.id?.takeIf(String::isNotBlank) ?: return
+            val clusterKey = albumClusterKey(track) ?: return
+            if (rateLimitController.isUnderThrottlePressure()) return
+            val albumAlreadyLoaded = albumCache.hasLoadedAlbumTracks(albumId)
+            val siblings =
+                mutex.withLock {
+                    val cluster = clusterTracks[clusterKey] ?: return@withLock emptyList<CsvTrack>()
+                    val remaining =
+                        cluster.values.filter { sibling ->
+                            val key = sibling.matchKey()
+                            key !in resolvedKeys &&
+                                sibling.videoId.isNullOrBlank() &&
+                                !sibling.isResolvedLocalReference
+                        }
+                    val otherTracks = remaining.filter { it.matchKey() != track.matchKey() }
+                    val shouldExpand =
+                        otherTracks.isNotEmpty() &&
+                            (otherTracks.size >= 2 || albumAlreadyLoaded) &&
+                            expandedAlbumIds.add(albumId)
+                    if (shouldExpand) otherTracks else emptyList()
+                }
+            if (siblings.isEmpty()) return
+            val outcome =
+                try {
+                    albumCache.loadAlbumTracks(albumId, sessionHolder, onCooldown, stats)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    return
+                }
+            val albumTracks = (outcome as? SearchCallOutcome.Success)?.value ?: return
+            if (albumTracks.isEmpty()) return
+            candidatePool.indexAlbumTracks(albumTracks)
+            val albumCandidates =
+                albumTracks.mapIndexed { index, albumSong ->
+                    SongMatchEngine.Candidate(
+                        albumSong,
+                        trackNumber = albumSong.trackNumber ?: (index + 1),
+                        isFromAlbum = true,
+                    )
+                }
+            siblings.forEach { sibling ->
+                val match = SongMatchEngine.evaluate(sibling.toMatchSource(), albumCandidates)
+                if (match != null && match.confidence == SongMatchEngine.Confidence.SURE) {
+                    val key = sibling.matchKey()
+                    val matchedSong = match.candidate.song
+                    cacheMutex.withLock { cached[key] = matchedSong }
+                    putSessionCachedMatch(key, matchedSong)
                 }
             }
         }
@@ -1456,10 +1897,16 @@ class PlaylistImportManager(
         private val albumSearches = HashMap<String, CompletableDeferred<SearchCallOutcome<List<AlbumItem>>>>()
         private val albumTracks = HashMap<String, CompletableDeferred<SearchCallOutcome<List<SongItem>>>>()
 
+        suspend fun hasCachedSearch(query: String): Boolean =
+            mutex.withLock { albumSearches.containsKey(TrackMatchScorer.normalizeFold(query)) }
+
+        suspend fun hasLoadedAlbumTracks(albumId: String): Boolean = mutex.withLock { albumTracks[albumId]?.isCompleted == true }
+
         suspend fun searchAlbums(
             query: String,
             sessionHolder: LazyImportSearchSession,
             onCooldown: (resumeAtEpochMs: Long) -> Unit,
+            stats: ResolutionStatsCollector? = null,
         ): SearchCallOutcome<List<AlbumItem>> =
             lookup(albumSearches, TrackMatchScorer.normalizeFold(query)) {
                 when (
@@ -1468,6 +1915,7 @@ class PlaylistImportManager(
                             sessionHolder = sessionHolder,
                             onCooldown = onCooldown,
                             description = "album search '$query'",
+                            stats = stats,
                         ) { session ->
                             repository.searchFilteredForImport(query, SearchFilter.ALBUM, session)
                         }
@@ -1481,12 +1929,14 @@ class PlaylistImportManager(
             albumId: String,
             sessionHolder: LazyImportSearchSession,
             onCooldown: (resumeAtEpochMs: Long) -> Unit,
+            stats: ResolutionStatsCollector? = null,
         ): SearchCallOutcome<List<SongItem>> =
             lookup(albumTracks, albumId) {
                 executeImportSearch(
                     sessionHolder = sessionHolder,
                     onCooldown = onCooldown,
                     description = "album tracks '$albumId'",
+                    stats = stats,
                 ) { session ->
                     repository.getAlbumTracksForImport(albumId, session)
                 }
@@ -1540,6 +1990,8 @@ class PlaylistImportManager(
         allowLocalSongs: Boolean,
         sessionHolder: LazyImportSearchSession,
         albumCache: AlbumLookupCache,
+        candidatePool: SearchCandidatePool? = null,
+        stats: ResolutionStatsCollector? = null,
         total: Int,
         onCoolingDown: (resumeAtEpochMs: Long, resolved: Int, total: Int) -> Unit,
     ) {
@@ -1557,6 +2009,7 @@ class PlaylistImportManager(
                     allowLocalSongs = allowLocalSongs,
                     manualOverrideSongIds = manualOverrideSongIds,
                     sessionHolder = sessionHolder,
+                    candidatePool = candidatePool,
                     onCooldown = { resumeAtMs -> onCoolingDown(resumeAtMs, 0, total) },
                 )
             if (fastMatch != null) continue
@@ -1567,20 +2020,28 @@ class PlaylistImportManager(
             unresolvedByCluster.values
                 .map { clusterTracks -> clusterTracks.distinctBy(CsvTrack::matchKey) }
                 .filter { it.size >= MIN_ALBUM_CLUSTER_SIZE }
+                .sortedByDescending { it.size }
+                .take(MAX_PREFETCH_ALBUMS)
         if (eligibleClusters.isEmpty()) return
 
         val cacheMutex = Mutex()
         val indexMutex = Mutex()
         var nextClusterIndex = 0
-        var prefetchAbortedByRateLimit = false
+        var prefetchAborted = false
         coroutineScope {
-            List(minOf(MAX_RESOLVE_CONCURRENCY, eligibleClusters.size)) {
+            val workerCount =
+                if (rateLimitController.isLargeImportMode || rateLimitController.isUnderThrottlePressure()) {
+                    1
+                } else {
+                    minOf(MAX_RESOLVE_CONCURRENCY, eligibleClusters.size)
+                }
+            List(workerCount) {
                 async {
                     while (true) {
                         ensureActive()
                         val idx =
                             indexMutex.withLock {
-                                if (prefetchAbortedByRateLimit) {
+                                if (prefetchAborted) {
                                     eligibleClusters.size
                                 } else {
                                     nextClusterIndex++
@@ -1597,7 +2058,7 @@ class PlaylistImportManager(
                         val albumQuery = listOf(cleanAlbum, cleanAlbumArtist).filter(String::isNotBlank).joinToString(" ")
                         if (albumQuery.isBlank()) continue
                         val onCooldown = { resumeAtMs: Long -> onCoolingDown(resumeAtMs, 0, total) }
-                        val albumOutcome = albumCache.searchAlbums(albumQuery, sessionHolder, onCooldown)
+                        val albumOutcome = albumCache.searchAlbums(albumQuery, sessionHolder, onCooldown, stats)
                         val albumCandidates =
                             when (albumOutcome) {
                                 is SearchCallOutcome.Success -> {
@@ -1605,16 +2066,14 @@ class PlaylistImportManager(
                                 }
 
                                 is SearchCallOutcome.Failed -> {
-                                    if (albumOutcome.isRateLimited) {
-                                        indexMutex.withLock { prefetchAbortedByRateLimit = true }
-                                    }
+                                    indexMutex.withLock { prefetchAborted = true }
                                     continue
                                 }
                             }
                         val bestAlbum =
                             rankAlbumCandidates(cleanAlbum, cleanAlbumArtist, albumCandidates).firstOrNull() ?: continue
-                        if (indexMutex.withLock { prefetchAbortedByRateLimit }) continue
-                        val albumTracksOutcome = albumCache.loadAlbumTracks(bestAlbum.id, sessionHolder, onCooldown)
+                        if (indexMutex.withLock { prefetchAborted }) continue
+                        val albumTracksOutcome = albumCache.loadAlbumTracks(bestAlbum.id, sessionHolder, onCooldown, stats)
                         val albumTracks =
                             when (albumTracksOutcome) {
                                 is SearchCallOutcome.Success -> {
@@ -1622,13 +2081,12 @@ class PlaylistImportManager(
                                 }
 
                                 is SearchCallOutcome.Failed -> {
-                                    if (albumTracksOutcome.isRateLimited) {
-                                        indexMutex.withLock { prefetchAbortedByRateLimit = true }
-                                    }
+                                    indexMutex.withLock { prefetchAborted = true }
                                     continue
                                 }
                             }
                         if (albumTracks.isEmpty()) continue
+                        candidatePool?.indexAlbumTracks(albumTracks)
                         val albumCandidatesPool =
                             albumTracks.mapIndexed { index, song ->
                                 SongMatchEngine.Candidate(
@@ -1644,6 +2102,7 @@ class PlaylistImportManager(
                                 val song = match.candidate.song
                                 cacheMutex.withLock { cached[trackKey] = song }
                                 putSessionCachedMatch(trackKey, song)
+                                stats?.markPrefetched(trackKey)
                             }
                         }
                     }
@@ -1721,10 +2180,14 @@ class PlaylistImportManager(
     private suspend fun resolveTrackChunk(
         chunk: List<CsvTrack>,
         cached: Map<String, SongItem>,
+        cacheMutex: Mutex,
         manualOverrideSongIds: Map<String, String> = emptyMap(),
         localLibraryIndex: Map<String, List<SongItem>>,
         sessionHolder: LazyImportSearchSession,
         albumCache: AlbumLookupCache,
+        candidatePool: SearchCandidatePool,
+        albumExpansionTracker: AlbumExpansionTracker,
+        stats: ResolutionStatsCollector,
         completedBefore: Int,
         total: Int,
         onResolving: (resolved: Int, total: Int, currentTrack: CsvTrack?) -> Unit,
@@ -1739,7 +2202,13 @@ class PlaylistImportManager(
             var chunkAbortedByFailure = false
             var chunkAbortRateLimited = false
             val results = arrayOfNulls<ResolvedTrackResult>(chunk.size)
-            List(minOf(MAX_RESOLVE_CONCURRENCY, chunk.size)) {
+            val workerCount =
+                if (rateLimitController.isLargeImportMode || rateLimitController.isUnderThrottlePressure()) {
+                    1
+                } else {
+                    minOf(MAX_RESOLVE_CONCURRENCY, chunk.size)
+                }
+            List(workerCount) {
                 async {
                     while (true) {
                         ensureActive()
@@ -1761,15 +2230,18 @@ class PlaylistImportManager(
                                 )
                             } else {
                                 val trackKey = track.matchKey()
+                                val cachedSong = cacheMutex.withLock { cached[trackKey] }
                                 val fastMatch =
                                     resolveFromFastPaths(
                                         track = track,
                                         trackKey = trackKey,
-                                        cached = cached,
+                                        cached = cachedSong?.let { mapOf(trackKey to it) } ?: emptyMap(),
                                         localLibraryIndex = localLibraryIndex,
                                         allowLocalSongs = true,
                                         manualOverrideSongIds = manualOverrideSongIds,
                                         sessionHolder = sessionHolder,
+                                        candidatePool = candidatePool,
+                                        stats = stats,
                                         onCooldown = { resumeAtMs ->
                                             onCoolingDown(resumeAtMs, completedBefore + completed, total)
                                         },
@@ -1782,9 +2254,15 @@ class PlaylistImportManager(
                                         albumCache = albumCache,
                                         inFlightMutex = inFlightMutex,
                                         inFlight = inFlight,
+                                        candidatePool = candidatePool,
+                                        albumExpansionTracker = albumExpansionTracker,
+                                        stats = stats,
                                         onCooldown = { resumeAtMs -> onCoolingDown(resumeAtMs, completedBefore + completed, total) },
                                     )
                             }
+                        if (!resolved.searchFailed && resolved.song != null) {
+                            albumExpansionTracker.markResolved(track)
+                        }
                         results[index] = resolved
                         progressMutex.withLock {
                             if (resolved.searchFailed) {
@@ -1812,6 +2290,8 @@ class PlaylistImportManager(
         allowLocalSongs: Boolean,
         manualOverrideSongIds: Map<String, String> = emptyMap(),
         sessionHolder: LazyImportSearchSession? = null,
+        candidatePool: SearchCandidatePool? = null,
+        stats: ResolutionStatsCollector? = null,
         onCooldown: (resumeAtEpochMs: Long) -> Unit = {},
     ): ResolvedTrackResult? {
         manualOverrideSongIds[trackKey]?.let { overrideSongId ->
@@ -1825,6 +2305,7 @@ class PlaylistImportManager(
                                     sessionHolder = holder,
                                     onCooldown = onCooldown,
                                     description = "manual match metadata '$overrideSongId'",
+                                    stats = stats,
                                 ) { session ->
                                     repository.getSongMetadata(overrideSongId)
                                 }
@@ -1849,20 +2330,24 @@ class PlaylistImportManager(
                     }
             if (overrideSong != null && (allowLocalSongs || !overrideSong.isLocal)) {
                 putSessionCachedMatch(trackKey, overrideSong)
+                stats?.recordCacheHit(trackKey)
                 return ResolvedTrackResult(track, overrideSong, SongMatchEngine.Confidence.SURE)
             }
         }
 
         cached[trackKey]?.takeIf { allowLocalSongs || !it.isLocal }?.let {
+            stats?.recordCacheHit(trackKey)
             return ResolvedTrackResult(track, it, SongMatchEngine.Confidence.SURE)
         }
 
         if (track.isResolvedLocalReference) {
             val song = localReferenceSong(track) ?: return null
+            stats?.recordLocalLibrary()
             return ResolvedTrackResult(track, song, SongMatchEngine.Confidence.SURE)
         }
 
         getSessionCachedMatch(trackKey)?.takeIf { allowLocalSongs || !it.isLocal }?.let {
+            stats?.recordCacheHit(trackKey)
             return ResolvedTrackResult(track, it, SongMatchEngine.Confidence.SURE)
         }
 
@@ -1885,12 +2370,30 @@ class PlaylistImportManager(
             if (localMatch != null && localMatch.confidence == SongMatchEngine.Confidence.SURE) {
                 val song = localMatch.candidate.song
                 putSessionCachedMatch(trackKey, song)
+                stats?.recordLocalLibrary()
                 return ResolvedTrackResult(
                     track = track,
                     song = song,
                     confidence = SongMatchEngine.Confidence.SURE,
                     score = localMatch.score,
                 )
+            }
+        }
+        if (candidatePool != null) {
+            val poolCandidates = candidatePool.candidatesFor(track)
+            if (poolCandidates.isNotEmpty()) {
+                val poolMatch = SongMatchEngine.evaluate(track.toMatchSource(), poolCandidates)
+                if (poolMatch != null && poolMatch.confidence == SongMatchEngine.Confidence.SURE) {
+                    val song = poolMatch.candidate.song
+                    putSessionCachedMatch(trackKey, song)
+                    stats?.recordCandidatePool()
+                    return ResolvedTrackResult(
+                        track = track,
+                        song = song,
+                        confidence = SongMatchEngine.Confidence.SURE,
+                        score = poolMatch.score,
+                    )
+                }
             }
         }
         return null
@@ -1903,6 +2406,9 @@ class PlaylistImportManager(
         albumCache: AlbumLookupCache,
         inFlightMutex: Mutex,
         inFlight: MutableMap<String, CompletableDeferred<ResolvedTrackResult>>,
+        candidatePool: SearchCandidatePool? = null,
+        albumExpansionTracker: AlbumExpansionTracker? = null,
+        stats: ResolutionStatsCollector? = null,
         onCooldown: (resumeAtEpochMs: Long) -> Unit,
     ): ResolvedTrackResult {
         var ownerDeferred: CompletableDeferred<ResolvedTrackResult>? = null
@@ -1916,7 +2422,15 @@ class PlaylistImportManager(
         val owned = ownerDeferred
         return if (owned != null) {
             try {
-                resolveTrack(track, sessionHolder, onCooldown, albumCache).also { resolved ->
+                resolveTrack(
+                    track = track,
+                    sessionHolder = sessionHolder,
+                    onCooldown = onCooldown,
+                    albumCache = albumCache,
+                    candidatePool = candidatePool,
+                    albumExpansionTracker = albumExpansionTracker,
+                    stats = stats,
+                ).also { resolved ->
                     val resolvedSong = resolved.song
                     if (!resolved.searchFailed && resolved.confidence == SongMatchEngine.Confidence.SURE && resolvedSong != null) {
                         putSessionCachedMatch(trackKey, resolvedSong)
@@ -2167,6 +2681,7 @@ class PlaylistImportManager(
         onCooldown: (resumeAtEpochMs: Long) -> Unit,
         description: String,
         maxAttempts: Int? = null,
+        stats: ResolutionStatsCollector? = null,
         block: suspend (ImportSearchSession) -> T,
     ): SearchCallOutcome<T> =
         try {
@@ -2178,20 +2693,33 @@ class PlaylistImportManager(
                     maxAttempts =
                         maxAttempts
                             ?: minOf(IMPORT_MAX_TRANSIENT_ATTEMPTS, rateLimitController.configuredMaxTransientAttempts),
+                    failFastOnBlock = true,
                 ) {
-                    block(sessionHolder.get())
+                    val tracker = ImportHttpAttemptTracker()
+                    try {
+                        withContext(ImportHttpAttemptContext(tracker)) {
+                            block(sessionHolder.get())
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        throw enrichImportHttpError(error, tracker)
+                    } finally {
+                        stats?.recordHttpRequests(maxOf(1, tracker.httpRequestCount))
+                    }
                 },
             )
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            val isRateLimited = rateLimitController.isRateLimitOrBlockError(error)
             PlaybackEventLog.error(
                 PlaybackEventKind.IMPORT,
                 "PlaylistImport",
-                "Import search failed during $description",
+                "Import search failed during $description (rateLimited=$isRateLimited)",
                 error,
             )
-            SearchCallOutcome.Failed(error, rateLimitController.isRateLimitOrBlockError(error))
+            SearchCallOutcome.Failed(error, isRateLimited)
         }
 
     private fun PlaylistEntity.withImportedMetadata(
@@ -2250,6 +2778,23 @@ class PlaylistImportManager(
         val resumeAfterEpochMs: Long = 0L,
     )
 
+    data class ImportResolutionStats(
+        val fastPathCache: Int = 0,
+        val fastPathLocalLibrary: Int = 0,
+        val fastPathCandidatePool: Int = 0,
+        val fastPathAlbumPrefetch: Int = 0,
+        val step1Song: Int = 0,
+        val step2Album: Int = 0,
+        val step3Qualified: Int = 0,
+        val step4Unfiltered: Int = 0,
+        val step5Video: Int = 0,
+        val httpRequestCount: Int = 0,
+        val networkAttemptedTracks: Int = 0,
+    ) {
+        val averageRequestsPerNetworkTrack: Double
+            get() = if (networkAttemptedTracks > 0) httpRequestCount.toDouble() / networkAttemptedTracks else 0.0
+    }
+
     data class ProgressiveImportResult(
         val result: ImportResult,
         val resolvedSongCount: Int,
@@ -2259,7 +2804,16 @@ class PlaylistImportManager(
         val pausedForRateLimit: Boolean = false,
         val pauseReason: PendingImportPauseReason? = null,
         val resumeAfterEpochMs: Long = 0L,
+        val resolutionStats: ImportResolutionStats = ImportResolutionStats(),
+        val committedSongCounts: Map<String, Int> = emptyMap(),
     )
+
+    private fun progressiveImportChunks(tracks: List<CsvTrack>): List<List<CsvTrack>> {
+        if (tracks.isEmpty()) return emptyList()
+        val first = tracks.take(FIRST_LOCAL_IMPORT_CHUNK_SIZE)
+        val rest = tracks.drop(FIRST_LOCAL_IMPORT_CHUNK_SIZE).chunked(LOCAL_IMPORT_CHUNK_SIZE)
+        return listOf(first) + rest
+    }
 
     private fun CsvTrack.withCustomTitle(song: SongItem): SongItem {
         val customTitle = customTitle?.takeIf(String::isNotBlank) ?: return song
@@ -2337,6 +2891,9 @@ class PlaylistImportManager(
         sessionHolder: LazyImportSearchSession,
         onCooldown: (resumeAtEpochMs: Long) -> Unit,
         albumCache: AlbumLookupCache,
+        candidatePool: SearchCandidatePool? = null,
+        albumExpansionTracker: AlbumExpansionTracker? = null,
+        stats: ResolutionStatsCollector? = null,
     ): ResolvedTrackResult {
         if (track.isResolvedLocalReference) {
             val song = localReferenceSong(track)
@@ -2346,6 +2903,7 @@ class PlaylistImportManager(
                 confidence = if (song != null) SongMatchEngine.Confidence.SURE else null,
             )
         }
+        stats?.recordNetworkTrackAttempt()
         var hadSearchFailure = false
         var hadRateLimit = false
         val videoId = track.videoId
@@ -2356,6 +2914,7 @@ class PlaylistImportManager(
                         sessionHolder = sessionHolder,
                         onCooldown = onCooldown,
                         description = "metadata lookup '$videoId'",
+                        stats = stats,
                     ) {
                         repository.getSongMetadata(videoId)
                     }
@@ -2387,6 +2946,9 @@ class PlaylistImportManager(
             sessionHolder = sessionHolder,
             onCooldown = onCooldown,
             albumCache = albumCache,
+            candidatePool = candidatePool,
+            albumExpansionTracker = albumExpansionTracker,
+            stats = stats,
             initialSearchFailed = hadSearchFailure,
             initialRateLimited = hadRateLimit,
         )
@@ -2397,14 +2959,18 @@ class PlaylistImportManager(
         sessionHolder: LazyImportSearchSession,
         onCooldown: (resumeAtEpochMs: Long) -> Unit,
         albumCache: AlbumLookupCache,
+        candidatePool: SearchCandidatePool? = null,
+        albumExpansionTracker: AlbumExpansionTracker? = null,
+        stats: ResolutionStatsCollector? = null,
         initialSearchFailed: Boolean = false,
         initialRateLimited: Boolean = false,
     ): ResolvedTrackResult {
         val source = track.toMatchSource()
         var hadSearchFailure = initialSearchFailed
         var hadRateLimit = initialRateLimited
-        val accumulated = mutableListOf<SongMatchEngine.Candidate>()
+        val accumulated = candidatePool?.candidatesFor(track).orEmpty().toMutableList()
         var best: SongMatchEngine.Match? = null
+        var bestRoute: ResolutionRoute? = null
 
         fun failedResult(): ResolvedTrackResult =
             ResolvedTrackResult(
@@ -2417,12 +2983,21 @@ class PlaylistImportManager(
 
         fun resultOf(match: SongMatchEngine.Match?): ResolvedTrackResult =
             when {
+                match != null && match.confidence == SongMatchEngine.Confidence.SURE -> {
+                    ResolvedTrackResult(
+                        track = track,
+                        song = match.candidate.song,
+                        confidence = match.confidence,
+                        score = match.score,
+                    )
+                }
+
+                hadSearchFailure -> {
+                    failedResult()
+                }
+
                 match == null -> {
-                    if (hadSearchFailure) {
-                        failedResult()
-                    } else {
-                        ResolvedTrackResult(track, null, null)
-                    }
+                    ResolvedTrackResult(track, null, null)
                 }
 
                 match.confidence == SongMatchEngine.Confidence.OTHER_VERSION -> {
@@ -2445,15 +3020,46 @@ class PlaylistImportManager(
                 }
             }
 
-        fun evaluateAccumulated() {
+        fun evaluateAccumulated(route: ResolutionRoute) {
             val match = SongMatchEngine.evaluate(source, accumulated)
-            if (match != null) best = match
+            if (match != null) {
+                val previous = best
+                if (previous == null ||
+                    previous.candidate.song.id != match.candidate.song.id ||
+                    previous.confidence != match.confidence ||
+                    previous.score != match.score
+                ) {
+                    bestRoute = route
+                }
+                best = match
+            }
         }
 
-        fun handleFailure(outcome: SearchCallOutcome.Failed): ResolvedTrackResult? {
+        suspend fun finalizeResult(
+            result: ResolvedTrackResult,
+            route: ResolutionRoute? = bestRoute,
+            allowExpansion: Boolean = true,
+        ): ResolvedTrackResult {
+            if (result.song != null) {
+                stats?.recordLadderRoute(route)
+                if (allowExpansion && route == ResolutionRoute.STEP1 && albumExpansionTracker != null) {
+                    try {
+                        albumExpansionTracker.maybeExpandForStep1(track, result.song, onCooldown)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Throwable) {
+                        // Opportunistic album expansion must never fail an already resolved track.
+                    }
+                }
+            }
+            return result
+        }
+
+        suspend fun handleFailure(outcome: SearchCallOutcome.Failed): ResolvedTrackResult {
             hadSearchFailure = true
-            if (!outcome.isRateLimited) return null
-            hadRateLimit = true
+            if (outcome.isRateLimited) {
+                hadRateLimit = true
+            }
             return if (best?.confidence == SongMatchEngine.Confidence.SURE) {
                 resultOf(best)
             } else {
@@ -2470,6 +3076,7 @@ class PlaylistImportManager(
                 sessionHolder = sessionHolder,
                 onCooldown = onCooldown,
                 description = description,
+                stats = stats,
             ) { session ->
                 repository.searchFilteredForImport(query, filter, session)
             }
@@ -2482,6 +3089,7 @@ class PlaylistImportManager(
                 sessionHolder = sessionHolder,
                 onCooldown = onCooldown,
                 description = description,
+                stats = stats,
             ) { session ->
                 repository.searchUnfilteredForImport(query, session)
             }
@@ -2493,41 +3101,66 @@ class PlaylistImportManager(
         // Step 1: Filtered SONG search with clean title + primary artist.
         when (val step1 = searchFiltered("song search '$query1'", query1, SearchFilter.SONG)) {
             is SearchCallOutcome.Success -> {
-                accumulated += step1.value.filterIsInstance<SongItem>().map { SongMatchEngine.Candidate(it) }
-                evaluateAccumulated()
-                if (best?.confidence == SongMatchEngine.Confidence.SURE) return resultOf(best)
+                val stepSongs = step1.value.filterIsInstance<SongItem>()
+                candidatePool?.index(stepSongs)
+                accumulated += stepSongs.map { SongMatchEngine.Candidate(it) }
+                evaluateAccumulated(ResolutionRoute.STEP1)
+                val step1Best = best
+                if (step1Best?.confidence == SongMatchEngine.Confidence.SURE) return finalizeResult(resultOf(step1Best))
+                if (
+                    step1Best?.confidence == SongMatchEngine.Confidence.DOUBTFUL &&
+                    step1Best.score >= 76 &&
+                    (rateLimitController.isLargeImportMode || rateLimitController.isUnderThrottlePressure())
+                ) {
+                    return finalizeResult(resultOf(step1Best))
+                }
             }
 
             is SearchCallOutcome.Failed -> {
-                handleFailure(step1)?.let { return it }
+                return handleFailure(step1)
             }
         }
 
         // Step 2: Album fallback for tracks missing from the individual song search.
         val rawAlbum = track.album.trim()
-        val bestBeforeStep2 = best
-        val needsAlbumFallback =
-            bestBeforeStep2 == null ||
-                bestBeforeStep2.confidence == SongMatchEngine.Confidence.OTHER_VERSION ||
-                bestBeforeStep2.score < 75
-        val shouldTryAlbum = !rateLimitController.isUnderThrottlePressure() && needsAlbumFallback
-        if (rawAlbum.isNotEmpty() && shouldTryAlbum) {
+        if (rawAlbum.isNotEmpty()) {
             val cleanAlbum = TrackMatchScorer.cleanSearchTitle(rawAlbum).ifBlank { rawAlbum }
             val foldedAlbum = TrackMatchScorer.normalizeFold(cleanAlbum)
             if (!isGenericAlbumName(foldedAlbum)) {
                 val cleanAlbumArtist =
                     track.albumArtist.trim().ifBlank { TrackMatchScorer.primaryArtist(track.artist).trim() }
                 val albumQuery = listOf(cleanAlbum, cleanAlbumArtist).filter(String::isNotBlank).joinToString(" ")
-                if (albumQuery.isNotBlank()) {
-                    when (val albumOutcome = albumCache.searchAlbums(albumQuery, sessionHolder, onCooldown)) {
+                val bestBeforeStep2 = best
+                val hasStrongDoubtful =
+                    bestBeforeStep2 != null &&
+                        bestBeforeStep2.confidence == SongMatchEngine.Confidence.DOUBTFUL &&
+                        bestBeforeStep2.score >= 65
+                val shouldTryAlbum =
+                    albumQuery.isNotBlank() &&
+                        !rateLimitController.isUnderThrottlePressure() &&
+                        !hasStrongDoubtful &&
+                        (
+                            albumCache.hasCachedSearch(albumQuery) ||
+                                albumExpansionTracker?.hasUnresolvedSiblings(track) == true ||
+                                (bestBeforeStep2 == null && !rateLimitController.isLargeImportMode)
+                        )
+                if (shouldTryAlbum) {
+                    when (
+                        val albumOutcome =
+                            albumCache.searchAlbums(albumQuery, sessionHolder, onCooldown, stats)
+                    ) {
                         is SearchCallOutcome.Success -> {
                             val rankedAlbums =
                                 rankAlbumCandidates(cleanAlbum, cleanAlbumArtist, albumOutcome.value).take(1)
                             for (album in rankedAlbums) {
-                                when (val tracksOutcome = albumCache.loadAlbumTracks(album.id, sessionHolder, onCooldown)) {
+                                when (
+                                    val tracksOutcome =
+                                        albumCache.loadAlbumTracks(album.id, sessionHolder, onCooldown, stats)
+                                ) {
                                     is SearchCallOutcome.Success -> {
                                         val albumTracks = tracksOutcome.value
                                         if (albumTracks.isEmpty()) continue
+                                        candidatePool?.indexAlbumTracks(albumTracks)
                                         accumulated +=
                                             albumTracks.mapIndexed { index, song ->
                                                 SongMatchEngine.Candidate(
@@ -2536,85 +3169,86 @@ class PlaylistImportManager(
                                                     isFromAlbum = true,
                                                 )
                                             }
-                                        evaluateAccumulated()
-                                        if (best?.confidence == SongMatchEngine.Confidence.SURE) return resultOf(best)
+                                        evaluateAccumulated(ResolutionRoute.STEP2)
+                                        if (best?.confidence == SongMatchEngine.Confidence.SURE) return finalizeResult(resultOf(best))
                                     }
 
                                     is SearchCallOutcome.Failed -> {
-                                        handleFailure(tracksOutcome)?.let { return it }
+                                        return handleFailure(tracksOutcome)
                                     }
                                 }
                             }
                         }
 
                         is SearchCallOutcome.Failed -> {
-                            handleFailure(albumOutcome)?.let { return it }
+                            return handleFailure(albumOutcome)
                         }
                     }
                 }
             }
         }
 
-        // Step 3: Filtered SONG search with clean title + primary artist + clean album.
-        val bestBeforeStep3 = best
-        val needsQualifiedQuery =
-            bestBeforeStep3 == null ||
-                (bestBeforeStep3.confidence != SongMatchEngine.Confidence.SURE && bestBeforeStep3.score < 78)
-        val shouldRunStep3 =
-            query2 != null &&
-                needsQualifiedQuery &&
-                (bestBeforeStep3 == null || !rateLimitController.isUnderThrottlePressure())
-        if (shouldRunStep3 && query2 != null) {
+        // Step 3: Unfiltered search (Top Result + Songs + Videos in 1 HTTP call).
+        var unfilteredReturnedItems = false
+        val bestBeforeUnfiltered = best
+        val shouldRunUnfiltered =
+            bestBeforeUnfiltered == null ||
+                bestBeforeUnfiltered.confidence == SongMatchEngine.Confidence.OTHER_VERSION ||
+                bestBeforeUnfiltered.score < 70
+        if (shouldRunUnfiltered) {
+            when (val unfiltered = searchUnfiltered("unfiltered search '$query1'", query1)) {
+                is SearchCallOutcome.Success -> {
+                    unfilteredReturnedItems = unfiltered.value.isNotEmpty()
+                    val stepSongs = unfiltered.value.filterIsInstance<SongItem>()
+                    candidatePool?.index(stepSongs)
+                    accumulated += stepSongs.map { SongMatchEngine.Candidate(it) }
+                    evaluateAccumulated(ResolutionRoute.STEP4)
+                    if (best?.confidence == SongMatchEngine.Confidence.SURE) return finalizeResult(resultOf(best))
+                }
+
+                is SearchCallOutcome.Failed -> {
+                    return handleFailure(unfiltered)
+                }
+            }
+        }
+
+        // Step 4: Filtered SONG search with clean title + primary artist + clean album.
+        if (best == null && query2 != null && !rateLimitController.isUnderThrottlePressure()) {
             when (val step3 = searchFiltered("album-qualified song search '$query2'", query2, SearchFilter.SONG)) {
                 is SearchCallOutcome.Success -> {
-                    accumulated += step3.value.filterIsInstance<SongItem>().map { SongMatchEngine.Candidate(it) }
-                    evaluateAccumulated()
-                    if (best?.confidence == SongMatchEngine.Confidence.SURE) return resultOf(best)
+                    val stepSongs = step3.value.filterIsInstance<SongItem>()
+                    candidatePool?.index(stepSongs)
+                    accumulated += stepSongs.map { SongMatchEngine.Candidate(it) }
+                    evaluateAccumulated(ResolutionRoute.STEP3)
+                    if (best?.confidence == SongMatchEngine.Confidence.SURE) return finalizeResult(resultOf(best))
                 }
 
                 is SearchCallOutcome.Failed -> {
-                    handleFailure(step3)?.let { return it }
+                    return handleFailure(step3)
                 }
             }
         }
 
-        // Step 4: Unfiltered search (Top Result + Songs + Videos in 1 HTTP call).
-        var step4ReturnedItems = false
-        val bestBeforeStep4 = best
-        val shouldRunStep4 =
-            bestBeforeStep4 == null ||
-                bestBeforeStep4.confidence == SongMatchEngine.Confidence.OTHER_VERSION ||
-                bestBeforeStep4.score < 78
-        if (shouldRunStep4) {
-            when (val step4 = searchUnfiltered("unfiltered search '$query1'", query1)) {
-                is SearchCallOutcome.Success -> {
-                    step4ReturnedItems = step4.value.isNotEmpty()
-                    accumulated += step4.value.filterIsInstance<SongItem>().map { SongMatchEngine.Candidate(it) }
-                    evaluateAccumulated()
-                    if (best?.confidence == SongMatchEngine.Confidence.SURE) return resultOf(best)
-                }
-
-                is SearchCallOutcome.Failed -> {
-                    handleFailure(step4)?.let { return it }
-                }
-            }
-        }
-
-        // Step 5: Filtered VIDEO search only if nothing was found yet and step 4 did not already return items.
-        if (best == null && !step4ReturnedItems) {
+        // Step 5: Filtered VIDEO search only if nothing was found yet and the unfiltered search returned no items.
+        if (
+            best == null &&
+            !unfilteredReturnedItems &&
+            !rateLimitController.isUnderThrottlePressure() &&
+            !rateLimitController.isLargeImportMode
+        ) {
             when (val step5 = searchFiltered("video search '$query1'", query1, SearchFilter.VIDEO)) {
                 is SearchCallOutcome.Success -> {
                     accumulated += step5.value.filterIsInstance<SongItem>().map { SongMatchEngine.Candidate(it) }
-                    evaluateAccumulated()
+                    evaluateAccumulated(ResolutionRoute.STEP5)
                 }
 
                 is SearchCallOutcome.Failed -> {
-                    handleFailure(step5)?.let { return it }
+                    return handleFailure(step5)
                 }
             }
         }
 
-        return resultOf(best)
+        return finalizeResult(resultOf(best))
     }
 
     private suspend fun remoteSongCounts(playlistId: String): Map<String, Int> {
@@ -2884,9 +3518,11 @@ class PlaylistImportManager(
     companion object {
         const val MAX_CSV_CHARACTERS = 50 * 1024 * 1024
         const val MAX_PLAYLIST_TRACKS = 100_000
+        const val FIRST_LOCAL_IMPORT_CHUNK_SIZE = 10
         const val LOCAL_IMPORT_CHUNK_SIZE = 20
-        private const val MAX_RESOLVE_CONCURRENCY = 8
+        const val MAX_RESOLVE_CONCURRENCY = 2
         private const val MIN_ALBUM_CLUSTER_SIZE = 3
+        private const val MAX_PREFETCH_ALBUMS = 30
         private const val SESSION_MATCH_CACHE_MAX_ENTRIES = 20_000
         private const val FAVORITE_LIKE_FLUSH_SIZE = 500
         private const val REMOTE_ADD_RETRIES = 2

@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +78,7 @@ import com.metrolist.shared.generated.resources.see_all
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metrofy.MetrofyColors
 import com.metrolist.shared.ui.settings.StorageConfirmationDialog
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -215,9 +221,10 @@ internal fun DownloadQueuePanel(
     if (pending.isEmpty()) return
     val failedCount = pending.count { it.state == DownloadQueueState.FAILED }
     val waitingCount = pending.size - failedCount
+    val spotifyUi = Settings.shared.spotifyUiEnabled
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.medium,
+        color = if (spotifyUi) Color(0xFF1A1A1A) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = if (spotifyUi) RoundedCornerShape(12.dp) else MaterialTheme.shapes.medium,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
@@ -323,7 +330,28 @@ private fun DownloadQueueRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (request.state == DownloadQueueState.RUNNING) {
-                if (progress == null) {
+                if (Settings.shared.spotifyUiEnabled) {
+                    val indicatorModifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(CircleShape)
+                    if (progress == null) {
+                        LinearProgressIndicator(
+                            modifier = indicatorModifier,
+                            color = MetrofyColors.Accent,
+                            trackColor = MetrofyColors.Elevated,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = indicatorModifier,
+                            color = MetrofyColors.Accent,
+                            trackColor = MetrofyColors.Elevated,
+                            drawStopIndicator = {},
+                        )
+                    }
+                } else if (progress == null) {
                     LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 } else {
                     LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())

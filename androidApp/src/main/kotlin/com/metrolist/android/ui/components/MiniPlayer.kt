@@ -160,7 +160,7 @@ import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.MetrolistHaptics
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.metrofy.SpotifyMiniPlayerContent
+import com.metrolist.shared.ui.metrofy.MetrofyMiniPlayerContent
 import com.metrolist.shared.ui.player.shouldShowMusicVideoSurface
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.utils.nativeBlurCompat
@@ -339,7 +339,7 @@ fun MiniPlayer(
         val previousSong = queueState.entries.getOrNull(queueState.currentIndex - 1)?.song
         val nextSong = queueState.entries.getOrNull(queueState.currentIndex + 1)?.song
         val metrofySwipeThreshold = with(LocalDensity.current) { 72.dp.toPx() } * sensitivityFactor
-        SpotifyMiniPlayerContent(
+        MetrofyMiniPlayerContent(
             song = song,
             isPlaying = isPlaying,
             isLoading = isPlaybackLoading && miniPlayerActive,

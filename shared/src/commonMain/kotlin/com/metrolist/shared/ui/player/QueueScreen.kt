@@ -29,16 +29,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -120,7 +117,6 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.action_download
 import com.metrolist.shared.generated.resources.action_like
 import com.metrolist.shared.generated.resources.add_to_playlist
-import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.clear_selection
 import com.metrolist.shared.generated.resources.collapse
 import com.metrolist.shared.generated.resources.delete
@@ -180,8 +176,7 @@ import com.metrolist.shared.ui.icons.SongStatusIcons
 import com.metrolist.shared.ui.menu.ExpressiveSelectionMenu
 import com.metrolist.shared.ui.menu.cursorContextMenu
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
-import com.metrolist.shared.ui.metrofy.SpotifyColors
-import com.metrolist.shared.ui.metrofy.SpotifyQueueSheet
+import com.metrolist.shared.ui.metrofy.MetrofyQueueSheet
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.theme.rememberReducedMotion
@@ -405,7 +400,7 @@ fun QueueScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     session: QueueSession? = null,
     isDesktopPanel: Boolean = false,
-    spotifyStyle: Boolean = false,
+    metrofyLayout: Boolean = false,
     onShowSleepTimer: (() -> Unit)? = null,
     headerActions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -423,9 +418,8 @@ fun QueueScreen(
         }
     val state = if (suggestions === queueState.suggestedTracks) queueState else queueState.copy(suggestedTracks = suggestions)
     val lazyListState = session?.listState ?: rememberLazyListState()
-    var spotifyAdvancedQueue by remember { mutableStateOf(false) }
-    if (spotifyStyle && !spotifyAdvancedQueue) {
-        SpotifyQueueSheet(
+    if (metrofyLayout) {
+        MetrofyQueueSheet(
             state = state,
             onEvent = onEvent,
             onDismiss = onDismiss,
@@ -437,7 +431,6 @@ fun QueueScreen(
             backHandlerEnabled = backHandlerEnabled,
             handleDismissalBack = handleDismissalBack,
             onShowSleepTimer = onShowSleepTimer,
-            onOpenAdvancedQueue = { spotifyAdvancedQueue = true },
         )
         return
     }
@@ -541,9 +534,8 @@ fun QueueScreen(
         }
     }
 
-    val isSpotifyAdvancedQueue = spotifyStyle && spotifyAdvancedQueue
     val handlesBack = handleDismissalBack || hasSelection || state.toolbarExpanded || (isTv && (tvMovement.enabled || tvSelecting))
-    NavigationBackHandler(enabled = backHandlerEnabled && !tvMenuOpen && (isSpotifyAdvancedQueue || handlesBack)) {
+    NavigationBackHandler(enabled = backHandlerEnabled && !tvMenuOpen && handlesBack) {
         if (isTv && tvMovement.grabbedEntryKey != null) {
             tvMovement = tvMovement.place()
         } else if (isTv && tvMovement.enabled) {
@@ -555,28 +547,13 @@ fun QueueScreen(
             onEvent(QueueEvent.ClearSelection)
         } else if (state.toolbarExpanded) {
             onEvent(QueueEvent.CollapseToolbar)
-        } else if (isSpotifyAdvancedQueue) {
-            spotifyAdvancedQueue = false
         } else {
             onDismiss()
         }
     }
 
     Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .then(
-                    if (isSpotifyAdvancedQueue) {
-                        Modifier
-                            .background(SpotifyColors.Background)
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                            )
-                    } else {
-                        Modifier
-                    },
-                ),
+        modifier = modifier.fillMaxSize(),
     ) {
         Scaffold(
             containerColor = Color.Transparent,
@@ -624,17 +601,6 @@ fun QueueScreen(
                         Settings.shared.isQueueLocked = !unlocked
                     },
                     actions = {
-                        if (isSpotifyAdvancedQueue) {
-                            IconButton(
-                                onClick = { spotifyAdvancedQueue = false },
-                                shapes = IconButtonDefaults.shapes(),
-                            ) {
-                                Icon(
-                                    imageVector = MetrolistIcons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(Res.string.back),
-                                )
-                            }
-                        }
                         headerActions()
                         if (isTv) {
                             IconButton(
@@ -2047,7 +2013,7 @@ fun QueueScreen(
         handleDismissalBack = handleDismissalBack,
         reorderEnabled = !awaitingReorder,
         snackbarHostState = snackbarHostState,
-        spotifyStyle = Settings.shared.spotifyUiEnabled,
+        metrofyLayout = Settings.shared.spotifyUiEnabled,
         onShowSleepTimer = onShowSleepTimer,
     )
 

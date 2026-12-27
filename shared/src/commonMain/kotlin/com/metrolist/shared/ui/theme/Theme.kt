@@ -11,7 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.haptics.MetrolistHapticsProvider
-import com.metrolist.shared.ui.metrofy.SpotifyDarkColorScheme
+import com.metrolist.shared.ui.metrofy.MetrofyDarkColorScheme
 
 private val LightColors =
     lightColorScheme(
@@ -49,7 +49,7 @@ fun MetrolistTheme(
 ) {
     val colors =
         when {
-            Settings.shared.spotifyUiEnabled -> SpotifyDarkColorScheme
+            Settings.shared.spotifyUiEnabled -> MetrofyDarkColorScheme
             useDarkTheme -> DarkColors
             else -> LightColors
         }

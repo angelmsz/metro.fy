@@ -68,7 +68,8 @@ import com.metrolist.shared.ui.components.SongListItem
 import com.metrolist.shared.ui.components.mediumCollectionArtworkSize
 import com.metrolist.shared.ui.components.rememberItemPlayback
 import com.metrolist.shared.ui.menu.onSecondaryClick
-import com.metrolist.shared.ui.metrofy.SpotifyAlbumContent
+import com.metrolist.shared.ui.metrofy.CollectionDownloadState
+import com.metrolist.shared.ui.metrofy.MetrofyAlbumContent
 import com.metrolist.shared.ui.navigation.AdaptivePanes
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.ContentMaxWidth
@@ -138,9 +139,12 @@ fun AlbumContent(
     selectionControls: @Composable (() -> Unit)? = null,
     trackTrailingContent: @Composable ((SongItem, Int) -> Unit)? = null,
     isTrackSelected: (SongItem) -> Boolean = { false },
+    collectionDownloadState: CollectionDownloadState? = null,
+    onCollectionDownloadClick: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
-        SpotifyAlbumContent(
+        MetrofyAlbumContent(
             album = album,
             songs = songs,
             text = text,
@@ -168,6 +172,9 @@ fun AlbumContent(
             searchAvailable = searchAvailable,
             sortAvailable = sortAvailable,
             onTrackLongClick = onTrackLongClick,
+            downloadState = collectionDownloadState,
+            onDownloadClick = onCollectionDownloadClick,
+            onShare = onShare,
         )
         return
     }

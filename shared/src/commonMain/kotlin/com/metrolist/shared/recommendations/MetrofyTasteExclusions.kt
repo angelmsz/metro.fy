@@ -9,7 +9,7 @@ package com.metrolist.shared.recommendations
 
 import com.metrolist.shared.settings.Settings
 
-object SpotifyTasteExclusions {
+object MetrofyTasteExclusions {
     private const val SEPARATOR = ","
 
     fun excludedSongIds(): Set<String> = parse(Settings.shared.spotifyExcludedTasteSongIds)

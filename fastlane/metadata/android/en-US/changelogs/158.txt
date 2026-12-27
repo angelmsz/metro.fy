@@ -1,0 +1,7 @@
+- Download whole albums, playlists and liked songs with one button
+- Big Spotify playlists import in one go, with time left
+- Listen to part of a song before confirming a match
+- Import your Spotify playlists from the welcome screen
+- Leave uncertain matches for later
+- New queue, sleep timer and settings screens
+- Fixed a crash when scrolling in Settings
