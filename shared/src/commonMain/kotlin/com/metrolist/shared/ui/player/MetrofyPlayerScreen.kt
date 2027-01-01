@@ -14,6 +14,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +94,7 @@ import com.metrolist.shared.generated.resources.saved
 import com.metrolist.shared.generated.resources.share
 import com.metrolist.shared.generated.resources.show_lyrics
 import com.metrolist.shared.generated.resources.shuffle
+import com.metrolist.shared.generated.resources.shuffle_mode_title
 import com.metrolist.shared.generated.resources.sleep_timer
 import com.metrolist.shared.generated.resources.spotify_added_to_liked_songs
 import com.metrolist.shared.generated.resources.spotify_collapse_player
@@ -102,6 +105,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.playback.LocalPlayerSession
 import com.metrolist.shared.playback.MusicQueueState
+import com.metrolist.shared.playback.ShuffleModeControls
 import com.metrolist.shared.playback.SleepTimerState
 import com.metrolist.shared.playback.isLikedQueuePlaylistId
 import com.metrolist.shared.settings.Settings
@@ -121,6 +125,7 @@ import com.metrolist.shared.ui.metrofy.MetrofyIconButton
 import com.metrolist.shared.ui.metrofy.MetrofySaveToggleButton
 import com.metrolist.shared.ui.metrofy.MetrofySavedInSheet
 import com.metrolist.shared.ui.metrofy.MetrofyShareSheet
+import com.metrolist.shared.ui.metrofy.MetrofyShuffleModeSheet
 import com.metrolist.shared.ui.metrofy.MetrofySleepTimerSheet
 import com.metrolist.shared.ui.metrofy.MetrofySwipeFeedbackBanner
 import com.metrolist.shared.ui.metrofy.rememberIsSongSavedInLibrary
@@ -177,6 +182,8 @@ internal fun MetrofyPlayerScreen(
     val repeatMode = uiState.repeatMode
     val isPlaying = uiState.isPlaying
     val playerConnection = LocalPlayerSession.current
+    val shuffleControls = playerConnection as? ShuffleModeControls
+    val shuffleMode = shuffleControls?.shuffleMode?.collectWhilePlayerActive(contentActive)?.value
     val isPlaybackLoading by playerConnection?.isPlaybackLoading?.collectWhilePlayerActive(contentActive)
         ?: remember { mutableStateOf(false) }
     val sleepTimerState by playerConnection?.sleepTimerState?.collectWhilePlayerActive(contentActive)
@@ -233,6 +240,7 @@ internal fun MetrofyPlayerScreen(
     var showPlayerMenu by remember { mutableStateOf(false) }
     var showSongDetails by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showShuffleModes by remember(canControlPlayback, shuffleMode != null) { mutableStateOf(false) }
     var announceRepeatChange by remember { mutableStateOf(false) }
     var showDeviceConnectSheet by remember { mutableStateOf(false) }
     val openCastDialog = platform.rememberCastDialogLauncher { showDeviceConnectSheet = true }
@@ -713,14 +721,27 @@ internal fun MetrofyPlayerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    MetrofyIconButton(
-                        icon = MetrofyIcons.Shuffle,
-                        contentDescription = stringResource(Res.string.shuffle),
-                        onClick = viewModel::toggleShuffle,
-                        tint = if (uiState.isShuffleOn) MetrofyColors.Accent else MetrofyColors.TextPrimary,
-                        enabled = canControlPlayback,
-                        iconSize = 24.dp,
-                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    role = Role.Button,
+                                    enabled = canControlPlayback,
+                                    onClick = viewModel::toggleShuffle,
+                                    onLongClickLabel = if (shuffleMode != null) stringResource(Res.string.shuffle_mode_title) else null,
+                                    onLongClick = if (shuffleMode != null) ({ showShuffleModes = true }) else null,
+                                ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MetrofyIcons.Shuffle,
+                            contentDescription = stringResource(Res.string.shuffle),
+                            tint = if (uiState.isShuffleOn) MetrofyColors.Accent else MetrofyColors.TextPrimary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                     MetrofyActiveDot(visible = uiState.isShuffleOn)
                 }
                 MetrofyIconButton(
@@ -954,6 +975,14 @@ internal fun MetrofyPlayerScreen(
                         showDeviceConnectSheet = false
                         onNavigateToIntegrations()
                     },
+                )
+            }
+
+            if (showShuffleModes && canControlPlayback && shuffleControls != null && shuffleMode != null) {
+                MetrofyShuffleModeSheet(
+                    selected = shuffleMode,
+                    onSelect = shuffleControls::setShuffleMode,
+                    onDismiss = { showShuffleModes = false },
                 )
             }
 

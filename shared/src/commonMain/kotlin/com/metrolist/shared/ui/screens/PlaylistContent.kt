@@ -196,6 +196,7 @@ fun PlaylistContent(
     onArtistClick: ((String) -> Unit)? = null,
     header: @Composable (() -> Unit)? = null,
     orderControls: @Composable (() -> Unit)? = null,
+    inlineOrderControls: Boolean = false,
     aboveOrderControls: @Composable (() -> Unit)? = null,
     selectionActive: Boolean = false,
     selectionControls: @Composable (() -> Unit)? = null,
@@ -219,6 +220,34 @@ fun PlaylistContent(
     collectionDownloadState: CollectionDownloadState? = null,
     onCollectionDownloadClick: (() -> Unit)? = null,
 ) {
+    val reportedSongCount = playlist?.songCount?.takeIf { it.isNotBlank() }
+    val totalSongLabel =
+        reportedSongCount?.toIntOrNull()?.let { text.songCount(it) }
+            ?: reportedSongCount
+            ?: if (hasMoreSongs) {
+                stringResource(Res.string.partial_song_count, text.songCount(loadedSongCount))
+            } else {
+                text.songCount(loadedSongCount)
+            }
+    val songCountWithHidden =
+        if (hiddenSongCount > 0) {
+            stringResource(
+                Res.string.song_count_with_hidden,
+                totalSongLabel,
+                pluralStringResource(Res.plurals.n_hidden_song, hiddenSongCount, hiddenSongCount),
+            )
+        } else {
+            totalSongLabel
+        }
+
+    val duration =
+        remember(durationSongs, hasMoreSongs, loadedSongCount) {
+            playlistTotalDuration(durationSongs, hasMoreSongs, loadedSongCount)
+        }
+    // YouTube's own text is only a fallback until every song has loaded and the total is known.
+    val durationText = duration?.let { totalDurationText(it) } ?: playlist?.durationText?.takeIf(String::isNotBlank)
+    val songCountLabel = listOfNotNull(playlist?.viewCount, songCountWithHidden, durationText).joinToString(" • ")
+
     if (Settings.shared.spotifyUiEnabled) {
         MetrofyPlaylistContent(
             playlist = playlist,
@@ -249,12 +278,30 @@ fun PlaylistContent(
             scrollToSongId = scrollToSongId,
             contentPadding = contentPadding,
             currentSongId = currentSongId,
+            currentQueueItemId = currentQueueItemId,
+            currentSongOccurrenceKey = currentSongOccurrenceKey,
             isPlaying = isPlaying,
             suggestions = suggestions,
             emptyContent = emptyContent,
-            trackContainer = trackContainer,
             downloadState = collectionDownloadState,
             onDownloadClick = onCollectionDownloadClick,
+            songCountLabel = songCountLabel,
+            preparedSongKeys = preparedSongKeys,
+            searchEnabled = searchEnabled,
+            selectionActive = selectionActive,
+            selectionControls = selectionControls,
+            isTrackSelected = isTrackSelected,
+            trackTrailingContent = trackTrailingContent,
+            orderControls = orderControls,
+            inlineOrderControls = inlineOrderControls,
+            aboveOrderControls = aboveOrderControls,
+            reorderMode = reorderMode,
+            onReorder = onReorder,
+            onReorderDragStarted = onReorderDragStarted,
+            onReorderFinished = onReorderFinished,
+            onAddSuggestion = onAddSuggestion,
+            isAddingSuggestion = isAddingSuggestion,
+            suggestionFooter = suggestionFooter,
         )
         return
     }
@@ -266,34 +313,6 @@ fun PlaylistContent(
     val onAddSong = onAddSong.takeIf { canEdit }
     val onEdit = onEdit.takeIf { canEdit }
     val headerPlaylist = remember(playlist, artworkSongs) { playlist?.withLocalArtwork(artworkSongs) }
-    val reportedSongCount = playlist?.songCount?.takeIf { it.isNotBlank() }
-    val totalSongLabel =
-        reportedSongCount?.toIntOrNull()?.let { text.songCount(it) }
-            ?: reportedSongCount
-            ?: if (hasMoreSongs) {
-                stringResource(Res.string.partial_song_count, text.songCount(loadedSongCount))
-            } else {
-                text.songCount(loadedSongCount)
-            }
-    val songCountWithHidden =
-        if (hiddenSongCount > 0) {
-            stringResource(
-                Res.string.song_count_with_hidden,
-                totalSongLabel,
-                pluralStringResource(Res.plurals.n_hidden_song, hiddenSongCount, hiddenSongCount),
-            )
-        } else {
-            totalSongLabel
-        }
-
-    val duration =
-        remember(durationSongs, hasMoreSongs, loadedSongCount) {
-            playlistTotalDuration(durationSongs, hasMoreSongs, loadedSongCount)
-        }
-    // YouTube's own text is only a fallback until every song has loaded and the total is known.
-    val durationText = duration?.let { totalDurationText(it) } ?: playlist?.durationText?.takeIf(String::isNotBlank)
-    val songCountLabel = listOfNotNull(playlist?.viewCount, songCountWithHidden, durationText).joinToString(" • ")
-
     var internalSearchOpen by remember(playlist?.id) { mutableStateOf(searchQuery.isNotBlank()) }
     val isSearchOpen = searchOpen ?: internalSearchOpen
     val setSearchOpen: (Boolean) -> Unit = { if (searchOpen != null) onSearchOpenChange(it) else internalSearchOpen = it }

@@ -199,6 +199,7 @@ class LegacySettingsMigrationTest {
         val settings = Settings(MapSettings())
         val original = settings.exportBackupSettings()
         settings.updateInstallMethod = "SHIZUKU"
+        settings.autoInstallUpdates = false
         assertEquals(original, settings.exportBackupSettings())
 
         settings.importBackupSettings(

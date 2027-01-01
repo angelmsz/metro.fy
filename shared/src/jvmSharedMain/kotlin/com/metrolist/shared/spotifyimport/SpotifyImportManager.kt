@@ -12,6 +12,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import meow.nyx.spotlib.PlaylistMeta
 import meow.nyx.spotlib.PlaylistSource
+import meow.nyx.spotlib.PlaylistSyncSnapshot
 import meow.nyx.spotlib.SpotifyAuthException
 import meow.nyx.spotlib.SpotifyClient
 import meow.nyx.spotlib.SpotifyException
@@ -119,6 +120,7 @@ class SpotifyImportManager(
                 isLikedSongs = playlist.source == PlaylistSource.LIKED_SONGS,
                 tracks = importTracks,
                 reachedTrackLimit = false,
+                folderPath = playlist.folderPath,
             )
         }
 
@@ -143,6 +145,11 @@ class SpotifyImportManager(
     suspend fun loadSpotifyPlaylistTracks(playlistUri: String): List<TrackItem> =
         withAuthenticatedClient("Loading Spotify playlist tracks failed") { active ->
             active.playlistTracks(playlistUri).also { persistSessionIfCurrent(active) }
+        }
+
+    suspend fun loadPlaylistSyncSnapshot(playlistUri: String): PlaylistSyncSnapshot =
+        withAuthenticatedClient("Loading Spotify playlist sync snapshot failed") { active ->
+            active.playlistTracksStrictForSync(playlistUri).also { persistSessionIfCurrent(active) }
         }
 
     suspend fun searchSpotifyTracks(
@@ -363,6 +370,7 @@ class SpotifyImportManager(
         val isLikedSongs: Boolean = false,
         val tracks: List<ImportTrack>,
         val reachedTrackLimit: Boolean,
+        val folderPath: List<String> = emptyList(),
     )
 
     data class LoadedPlaylists(

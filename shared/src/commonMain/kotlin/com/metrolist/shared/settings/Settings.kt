@@ -199,6 +199,7 @@ import com.metrolist.shared.constants.PlayerConfigRemoteEtagKey
 import com.metrolist.shared.constants.PlayerConfigRemoteSourceUrlKey
 import com.metrolist.shared.constants.PlaylistCollectionSortingsKey
 import com.metrolist.shared.constants.PlaylistEditLockKey
+import com.metrolist.shared.constants.PlaylistFoldersKey
 import com.metrolist.shared.constants.PlaylistPickerSortDirectionKey
 import com.metrolist.shared.constants.PlaylistPickerSortKey
 import com.metrolist.shared.constants.PlaylistSongSortingsKey
@@ -206,6 +207,7 @@ import com.metrolist.shared.constants.PodcastSeekOnSkipKey
 import com.metrolist.shared.constants.PreferWordSyncedLyricsKey
 import com.metrolist.shared.constants.PromptContinuePlaybackKey
 import com.metrolist.shared.constants.QueuedYouTubeHistoryJsonKey
+import com.metrolist.shared.constants.RecentPlayedCollectionsKey
 import com.metrolist.shared.constants.RecentPlayedSearchSongsJsonKey
 import com.metrolist.shared.constants.RemoteApiAllowNetworkKey
 import com.metrolist.shared.constants.RemoteApiClientsKey
@@ -254,6 +256,7 @@ import com.metrolist.shared.constants.SpotifyAutoSyncEnabledKey
 import com.metrolist.shared.constants.SpotifyExcludedTastePlaylistIdsKey
 import com.metrolist.shared.constants.SpotifyExcludedTasteSongIdsKey
 import com.metrolist.shared.constants.SpotifyLastAutoSyncAtKey
+import com.metrolist.shared.constants.SpotifyPlaylistSyncBaselinesKey
 import com.metrolist.shared.constants.SpotifyUiEnabledKey
 import com.metrolist.shared.constants.SwipeToRemoveFromQueueKey
 import com.metrolist.shared.constants.SwipeToRemoveSongKey
@@ -402,6 +405,9 @@ class Settings(
         }
     var contentLanguage by preference("SYSTEM")
     var contentCountry by preference("SYSTEM")
+    var recentPlayedCollections by preference(RecentPlayedCollectionsKey, "")
+    var playlistFolders by preference(PlaylistFoldersKey, "")
+    var spotifyPlaylistSyncBaselines by preference(SpotifyPlaylistSyncBaselinesKey, "")
     var lastResolvedContentCountry by preference("")
     var lastResolvedContentLanguage by preference("")
     var hideExplicit by preference(false)
@@ -544,7 +550,7 @@ class Settings(
     var persistentPlaybackState by blobPreference(PersistentPlaybackStateKey)
     var resumeOnOpenMode by preference(ResumeOnOpenMode.NOTHING)
     var pendingContinuePlayback by preference(PendingContinuePlaybackKey, false)
-    var persistentShuffleAcrossQueues by preference(false)
+    var persistentShuffleAcrossQueues by preference(true)
     var useLegacyShuffle by preference(UseLegacyShuffleKey, true)
     var rememberShuffleAndRepeat by preference(true)
     var shuffleEnabled by preference(false)
@@ -950,7 +956,7 @@ class Settings(
     var disableLoadMoreWhenRepeatAll by preference(false)
     var preventDuplicateTracksInQueue by preference(false)
     var innerTubeCookie by preference("")
-    var isQueueLocked by preference(true)
+    var isQueueLocked by preference(false)
     var playerConfigRemoteJson by preference("")
     var playerConfigRemoteFetchedAt by preference(0L)
     var playerConfigRemoteSourceUrl by preference(PlayerConfigRemoteSourceUrlKey, "")
@@ -1004,7 +1010,7 @@ class Settings(
         },
         { name, value -> settings.putInt(name, value.storedValue) },
     )
-    var libraryContentSort by preference(LibraryContentSort.RECENTLY_ADDED)
+    var libraryContentSort by preference(LibraryContentSort.RECENTLY_PLAYED)
     var albumFilter by preference(AlbumFilterKey, AlbumFilter.LIKED)
     var libraryManualOrder by preference(LibraryManualOrderKey, "")
     var playlistPickerSort by preference(PlaylistPickerSortKey, PlaylistPickerSort.LIBRARY)
@@ -1107,7 +1113,10 @@ class Settings(
         }
     var librarySortDirection by preference(
         LibrarySortDirectionKey,
-        if (libraryContentSort in setOf(LibraryContentSort.RECENTLY_ADDED, LibraryContentSort.LAST_UPDATED)) {
+        if (
+            libraryContentSort in
+            setOf(LibraryContentSort.RECENTLY_ADDED, LibraryContentSort.LAST_UPDATED, LibraryContentSort.RECENTLY_PLAYED)
+        ) {
             SortDirection.DESCENDING
         } else {
             SortDirection.ASCENDING

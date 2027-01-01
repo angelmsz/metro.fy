@@ -62,6 +62,7 @@ internal const val METROFY_RELEASE_RADAR_TIMEOUT_MS = 6_000L
 internal const val METROFY_ON_REPEAT_MIN_HISTORY_TRACKS = 4
 internal const val METROFY_RADIO_CONCURRENCY = 4
 internal const val METROFY_RADIO_SEED_TIMEOUT_MS = 5_000L
+internal const val RECENT_HISTORY_REFRESH_COOLDOWN_MS = 15L * 60L * 1000L
 
 private const val METROFY_DAILY_MIX_FRESH_PER_ARTIST = 3
 private const val METROFY_DAILY_MIX_MAX_KNOWN_PER_ARTIST = 5
@@ -676,6 +677,13 @@ class MetrofyRecommendationEngine(
         val database: MusicDatabase,
         val bundle: MetrofyRecommendationBundle,
         val exclusionKey: Pair<Set<String>, Set<String>>,
+        val latestHistoryEventId: Long?,
+        val latestHistoryTimestampMs: Long?,
+    )
+
+    private data class LatestHistoryEvent(
+        val eventId: Long?,
+        val timestampMs: Long?,
     )
 
     private data class ReleaseRadarLoadResult(
@@ -700,6 +708,7 @@ class MetrofyRecommendationEngine(
             val currentPeriod = daylistPeriodForTimestamp(now, zone)
             val currentExclusionKey =
                 MetrofyTasteExclusions.excludedSongIds() to MetrofyTasteExclusions.excludedPlaylistIds()
+            val latestHistory = loadLatestHistoryEvent(database)
             val current = cached
             if (
                 !forceRefresh &&
@@ -711,13 +720,36 @@ class MetrofyRecommendationEngine(
                 val sameDaylistPeriod =
                     current.bundle.daylist == null || current.bundle.daylist?.daylistPeriod == currentPeriod
                 if (age in 0 until cacheTtlMs.coerceAtLeast(0L) && sameDaylistPeriod) {
-                    return@withLock current.bundle
+                    val historyChanged =
+                        current.latestHistoryEventId != latestHistory.eventId ||
+                            current.latestHistoryTimestampMs != latestHistory.timestampMs
+                    val cooldownElapsed = age >= RECENT_HISTORY_REFRESH_COOLDOWN_MS
+                    if (!historyChanged || (current.bundle.hasEnoughData && !cooldownElapsed)) {
+                        return@withLock current.bundle
+                    }
                 }
             }
             val bundle = withContext(Dispatchers.Default) { build(database, now, zone) }
-            cached = if (bundle.hasEnoughData) CachedRecommendations(database, bundle, currentExclusionKey) else null
+            cached =
+                CachedRecommendations(
+                    database = database,
+                    bundle = bundle,
+                    exclusionKey = currentExclusionKey,
+                    latestHistoryEventId = latestHistory.eventId,
+                    latestHistoryTimestampMs = latestHistory.timestampMs,
+                )
             bundle
         }
+
+    private suspend fun loadLatestHistoryEvent(database: MusicDatabase): LatestHistoryEvent {
+        val latest =
+            database.dao().recommendationEvents(sinceMs = 0L, limit = 1).firstOrNull()
+                ?: return LatestHistoryEvent(eventId = null, timestampMs = null)
+        return LatestHistoryEvent(
+            eventId = latest.id,
+            timestampMs = latest.timestamp.toInstant(TimeZone.UTC).toEpochMilliseconds(),
+        )
+    }
 
     suspend fun refresh(database: MusicDatabase): MetrofyRecommendationBundle = load(database, forceRefresh = true)
 
@@ -727,7 +759,9 @@ class MetrofyRecommendationEngine(
     ): List<AlbumItem> = load(database, forceRefresh).takeIf { it.hasEnoughData }?.newReleases.orEmpty()
 
     suspend fun invalidate() {
-        mutex.withLock { cached = null }
+        mutex.withLock {
+            cached = null
+        }
     }
 
     private suspend fun build(
@@ -1290,3 +1324,39 @@ suspend fun saveMetrofyMixAsPlaylist(
     } catch (error: Exception) {
         Result.failure(error)
     }
+
+/**
+ * Picks playable, deduplicated recommendation candidates from the existing Metro.fy mixes.
+ * The queue can return to the normal mode at any time because nothing here edits playlists.
+ */
+fun MetrofyRecommendationBundle.smartShuffleCandidates(
+    excludedSongIds: Set<String>,
+    limit: Int = 30,
+): List<SongItem> {
+    if (!hasEnoughData || limit <= 0 || mixes.isEmpty()) return emptyList()
+    val priority =
+        listOf(
+            MetrofyMixKind.DISCOVER_WEEKLY,
+            MetrofyMixKind.DAILY_MIX,
+            MetrofyMixKind.DAYLIST,
+            MetrofyMixKind.RELEASE_RADAR,
+            MetrofyMixKind.REPEAT_REWIND,
+            MetrofyMixKind.ON_REPEAT,
+        )
+    val result = ArrayList<SongItem>(limit)
+    val seen = excludedSongIds.toMutableSet()
+    for (kind in priority) {
+        for (mix in mixes.filter { it.kind == kind }) {
+            for (song in mix.songs) {
+                if (result.size >= limit) return result
+                val id = song.id
+                if (id.isBlank() || id in seen) continue
+                if (song.isUnavailable || song.isPodcast || song.isNonMusicalVideo || song.isLocal) continue
+                if (BlockedContent.isBlocked(song)) continue
+                seen += id
+                result += song
+            }
+        }
+    }
+    return result
+}

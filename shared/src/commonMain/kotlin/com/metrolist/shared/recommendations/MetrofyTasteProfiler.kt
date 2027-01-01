@@ -168,6 +168,8 @@ fun daylistPeriodForTimestamp(
 
 object TasteProfiler {
     const val RECENCY_HALF_LIFE_DAYS = 21.0
+    const val SHORT_TERM_RECENCY_HALF_LIFE_DAYS = 3.0
+    const val SHORT_TERM_RECENCY_BONUS = 1.25
     const val RECENT_REPETITION_HALF_LIFE_DAYS = 14.0
     const val DAYLIST_HALF_LIFE_DAYS = 45.0
     const val REPEAT_REWIND_HALF_LIFE_DAYS = 90.0
@@ -297,7 +299,13 @@ object TasteProfiler {
             val durationSeconds = trackById[event.songId]?.song?.duration
             val weight = eventWeight(event.playTimeMs, durationSeconds, event.playTimeKnown)
             val ageMs = (nowMs - event.timestampMs).coerceAtLeast(0L)
-            val decayed = weight * recencyDecay(ageMs, RECENCY_HALF_LIFE_DAYS)
+            val shortTermBonus =
+                if (weight > 0.0) {
+                    SHORT_TERM_RECENCY_BONUS * recencyDecay(ageMs, SHORT_TERM_RECENCY_HALF_LIFE_DAYS)
+                } else {
+                    0.0
+                }
+            val decayed = weight * recencyDecay(ageMs, RECENCY_HALF_LIFE_DAYS) + shortTermBonus
             eventScoreBySong[event.songId] = (eventScoreBySong[event.songId] ?: 0.0) + decayed
             playedSongIds += event.songId
 

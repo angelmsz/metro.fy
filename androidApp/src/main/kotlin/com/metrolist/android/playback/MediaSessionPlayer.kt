@@ -500,6 +500,11 @@ class MediaSessionPlayer(
             shuffleModeEnabled.collectLatest { enabled -> listeners.forEach { it.onShuffleModeEnabledChanged(enabled) } }
         }
         scope.launch {
+            musicPlayer.shuffleEnabled.collectLatest { enabled ->
+                if (shuffleModeEnabled.value != enabled) shuffleModeEnabled.value = enabled
+            }
+        }
+        scope.launch {
             combine(
                 musicPlayer.isPlaying,
                 musicPlayer.wantsPlaybackState,

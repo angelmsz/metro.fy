@@ -24,6 +24,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -810,6 +811,9 @@ data class LastPlay(
     val id: String,
     val playedAt: Long,
 )
+
+suspend fun MusicDatabase.shufflePlaybackStats(): Pair<Map<String, Long>, Map<String, Long>> =
+    visiblePlayCounts().first() to lastPlayTimes().first()
 
 internal fun MusicDatabase.lastPlayTimes(): Flow<Map<String, Long>> =
     visibleSongStats("SELECT e.songId AS id, MAX(e.timestamp) AS playedAt") { query ->

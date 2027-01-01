@@ -21,22 +21,39 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+private object CredentialRecoveryCommand {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        println("innerTubeCookie=recovered")
+    }
+}
+
 class CredentialPersistenceTest {
     @Test
     fun startupDeadlineKeepsTimedOutLinuxCredentialsPendingForRecovery() {
         val directory = Files.createTempDirectory("metrolist-startup-deadline").toFile()
         try {
+            val java = File(System.getProperty("java.home"), if (File.separatorChar == '\\') "bin/java.exe" else "bin/java")
+            val helper = CredentialRecoveryCommand::class.java
+            val classpath =
+                listOf(helper, Unit::class.java).joinToString(File.pathSeparator) {
+                    File(
+                        it.protectionDomain.codeSource.location
+                            .toURI(),
+                    ).path
+                }
             val store =
                 withStartupCredentialDeadline(timeoutMs = 0L) {
                     LinuxSecretServiceStore(
                         File(directory, "secrets.properties"),
-                        secretToolPath = "/bin/sh",
-                        runCommand = { _, _ -> runCredentialCommand(listOf("/bin/sh", "-c", "printf 'innerTubeCookie=recovered\\n'")) },
+                        secretToolPath = java.path,
+                        runCommand = { _, _ -> runCredentialCommand(listOf(java.path, "-cp", classpath, helper.name)) },
                     )
                 }
             assertTrue(store.isPending)
             assertTrue(store.recover())
             assertFalse(store.isPending)
+            assertEquals("recovered", store.get("innerTubeCookie"))
         } finally {
             directory.deleteRecursively()
         }

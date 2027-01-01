@@ -10,6 +10,8 @@ import com.metrolist.shared.api.PlaylistPage
 import com.metrolist.shared.api.shouldLoadPlaylistPage
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.cast.forQueueEntry
+import com.metrolist.shared.db.MusicDatabase
+import com.metrolist.shared.db.shufflePlaybackStats
 import com.metrolist.shared.deviceconnect.DcPlaybackAction
 import com.metrolist.shared.deviceconnect.DcPlaybackCommand
 import com.metrolist.shared.deviceconnect.DcRepeatMode
@@ -26,11 +28,14 @@ import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.playback.QUEUE_SOURCE_AUTO_MIX
 import com.metrolist.shared.playback.QUEUE_SOURCE_RECOMMENDED
+import com.metrolist.shared.playback.ShuffleMode
 import com.metrolist.shared.playback.fromAlbum
 import com.metrolist.shared.playback.fromPlaylist
 import com.metrolist.shared.playback.isAutoMixQueueSource
 import com.metrolist.shared.playback.isRecommendationGeneratedQueueSource
 import com.metrolist.shared.playback.isRecommendedQueueSource
+import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
+import com.metrolist.shared.recommendations.smartShuffleCandidates
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
@@ -56,6 +61,7 @@ import kotlin.time.Duration.Companion.milliseconds
 internal class AndroidQueueCoordinator(
     private val context: Context,
     private val player: AndroidPlaybackPlayer,
+    private val database: MusicDatabase,
     private val scope: CoroutineScope,
     private val _repeatMode: MutableStateFlow<Int>,
     private val _shuffleModeEnabled: MutableStateFlow<Boolean>,
@@ -112,6 +118,7 @@ internal class AndroidQueueCoordinator(
         private set
 
     @Volatile private var pendingRadioBootstrapSeedId: String? = null
+    private var shuffleJob: Job? = null
     private var autoLoadMoreJob: Job? = null
     private val _playlistPage = MutableStateFlow<PlaylistPage?>(null)
     val playlistPageState = _playlistPage.asStateFlow()
@@ -234,6 +241,96 @@ internal class AndroidQueueCoordinator(
     fun restoreShuffleMode() {
         _shuffleModeEnabled.value =
             restoredShuffleMode(Settings.shared.shuffleEnabled, Settings.shared.rememberShuffleAndRepeat)
+    }
+
+    fun applyShuffleMode(mode: ShuffleMode) {
+        shuffleJob?.cancel()
+        val sessionId = queueSessionId
+        val effectiveMode =
+            if (mode == ShuffleMode.SMART && (recommendationsLocked || !PlaybackNetworkStateStore.current.connected)) {
+                ShuffleMode.STANDARD
+            } else {
+                mode
+            }
+        when (effectiveMode) {
+            ShuffleMode.OFF -> {
+                if (player.isShuffleEnabled) player.toggleShuffle()
+            }
+
+            ShuffleMode.STANDARD -> {
+                if (!player.isShuffleEnabled) {
+                    player.toggleShuffle()
+                } else if (player.shuffleMode.value != ShuffleMode.STANDARD) {
+                    player.setShuffleMode(ShuffleMode.STANDARD)
+                }
+            }
+
+            ShuffleMode.SMART, ShuffleMode.LESS_REPEAT -> {
+                player.setShuffleMode(effectiveMode)
+            }
+        }
+        syncShuffleModeAfterEdit()
+        if (effectiveMode != ShuffleMode.SMART && effectiveMode != ShuffleMode.LESS_REPEAT) return
+        if (player.songQueue.value.isEmpty()) return
+        val queuedSongs = player.queueSnapshots.value.originalItems
+        shuffleJob =
+            scope.launch {
+                fun stillSelected(): Boolean =
+                    sessionId == queueSessionId &&
+                        player.shuffleMode.value == effectiveMode &&
+                        !AndroidDeviceConnect.manager.remote.hasActiveOrPendingSession
+
+                if (effectiveMode == ShuffleMode.SMART) {
+                    val candidates =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                MetrofyRecommendationEngine.default
+                                    .load(database)
+                                    .smartShuffleCandidates(queuedSongs.mapTo(mutableSetOf(), SongItem::id))
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        }
+                    if (!stillSelected()) return@launch
+                    val songsOnly = player.queueSnapshots.value.recommendationsSongsOnly
+                    val eligible = candidates.filterNot { isSongBlocked(it) || (songsOnly && (it.isVideoSong || it.isPodcast)) }
+                    if (eligible.isEmpty() || recommendationsLocked || !PlaybackNetworkStateStore.current.connected) {
+                        player.setShuffleMode(ShuffleMode.STANDARD)
+                    } else {
+                        player.setShuffleMode(ShuffleMode.SMART, recommendations = eligible)
+                    }
+                } else {
+                    val (playCounts, lastUsed) =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                database.shufflePlaybackStats()
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                emptyMap<String, Long>() to emptyMap<String, Long>()
+                            }
+                        }
+                    if (!stillSelected() || (playCounts.isEmpty() && lastUsed.isEmpty())) return@launch
+                    player.setShuffleMode(ShuffleMode.LESS_REPEAT, playCounts = playCounts, lastUsed = lastUsed)
+                }
+                syncShuffleModeAfterEdit()
+            }
+    }
+
+    fun reshuffleQueue() {
+        if (player.shuffleMode.value == ShuffleMode.LESS_REPEAT) {
+            applyShuffleMode(ShuffleMode.LESS_REPEAT)
+            return
+        }
+        player.reshuffleQueue()
+        syncShuffleModeAfterEdit()
+    }
+
+    private fun syncShuffleModeAfterEdit() {
+        _shuffleModeEnabled.value = player.isShuffleEnabled
+        onSave()
     }
 
     fun buildPersistPlayerState(): PersistPlayerState? {
@@ -361,6 +458,8 @@ internal class AndroidQueueCoordinator(
             pendingRestorePosition.clear()
             Settings.shared.pendingContinuePlayback = false
         }
+        shuffleJob?.cancel()
+        shuffleJob = null
         recommendationBootstrapJob?.cancel()
         recommendationBootstrapJob = null
         pendingRadioBootstrapSeedId = null
@@ -464,6 +563,7 @@ internal class AndroidQueueCoordinator(
     ) {
         val (playableSongs, adjustedStartIndex) =
             filteredQueueSelection(songs, startIndex, queueBlockFilter()) ?: return
+        val previousMode = player.shuffleMode.value
         val shuffleEnabled =
             newQueueShuffleEnabled(
                 requestedShuffle = shuffleModeEnabled,
@@ -498,7 +598,14 @@ internal class AndroidQueueCoordinator(
                 recommendationsSongsOnly = songsOnly,
                 castAutoplay = castAutoplay,
             )
-            if (shuffleEnabled) player.toggleShuffle(preserveHistory = false)
+            if (shuffleEnabled) {
+                player.toggleShuffle(preserveHistory = false)
+                if (shuffleModeEnabled == null && !fromRemote &&
+                    (previousMode == ShuffleMode.SMART || previousMode == ShuffleMode.LESS_REPEAT)
+                ) {
+                    applyShuffleMode(previousMode)
+                }
+            }
             _shuffleModeEnabled.value = player.isShuffleEnabled
         }
     }

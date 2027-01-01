@@ -146,7 +146,7 @@ fun ArtistScreenHost(
             if (shuffle) {
                 playerConnection?.shuffleQueue(songs, artist.title, songsOnly = true)
             } else {
-                playerConnection?.playQueue(songs, 0, artist.title, shuffleModeEnabled = false, songsOnly = true)
+                playerConnection?.playQueue(songs, 0, artist.title, songsOnly = true)
             }
         }
     }

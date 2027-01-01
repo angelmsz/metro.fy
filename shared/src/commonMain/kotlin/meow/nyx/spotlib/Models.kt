@@ -18,6 +18,11 @@ data class PlaylistMeta(
     val trackCount: Int = 0,
 )
 
+data class PlaylistSyncSnapshot(
+    val totalCount: Int,
+    val tracks: List<TrackItem>,
+)
+
 @Serializable
 data class TrackItem(
     val uri: String,

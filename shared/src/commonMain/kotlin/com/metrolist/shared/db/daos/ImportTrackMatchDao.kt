@@ -43,6 +43,12 @@ interface ImportTrackMatchDao {
         trackKey: String,
     )
 
+    @Query("DELETE FROM import_track_match WHERE playlistId = :playlistId AND provider = :provider")
+    suspend fun deleteMatchesForPlaylist(
+        playlistId: String,
+        provider: String,
+    )
+
     @Upsert
     suspend fun upsert(matches: List<ImportTrackMatch>)
 }

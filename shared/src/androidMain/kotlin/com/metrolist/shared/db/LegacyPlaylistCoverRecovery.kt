@@ -14,6 +14,11 @@ internal class LegacyPlaylistCoverRecovery(
     }
 }
 
+internal fun isRecoverableLegacyCover(
+    source: File,
+    cacheDir: File,
+): Boolean = source.canonicalFile.parentFile == cacheDir.canonicalFile && source.isFile && source.length() > 0L
+
 internal fun recoverLegacyPlaylistCovers(
     connection: SQLiteConnection,
     filesDir: File,
@@ -36,7 +41,7 @@ internal fun recoverLegacyPlaylistCovers(
         val source = File(cacheDir, name)
         var created: File? = null
         try {
-            if (!source.isFile || source.length() == 0L || source.canonicalFile.parentFile != cacheDir.canonicalFile) continue
+            if (!isRecoverableLegacyCover(source, cacheDir)) continue
             val directory = File(filesDir, "playlist_covers")
             check(directory.isDirectory || directory.mkdirs())
             val destination = File.createTempFile("legacy_cover_", ".jpg", directory)

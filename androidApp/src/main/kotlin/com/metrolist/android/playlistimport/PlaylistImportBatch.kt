@@ -43,6 +43,7 @@ internal fun preparePlaylistBatch(
                 } else {
                     null
                 },
+            sourceFolderPath = if (provider == ImportSourceType.SPOTIFY) playlist.folderPath else emptyList(),
         )
     }
 

@@ -295,6 +295,72 @@ class SpotifyClient internal constructor(
         return result
     }
 
+    suspend fun playlistTracksStrictForSync(
+        uri: String,
+        onProgress: ((loaded: Int, total: Int) -> Unit)? = null,
+    ): PlaylistSyncSnapshot {
+        if (!uri.startsWith("spotify:playlist:") || uri.length <= "spotify:playlist:".length) {
+            throw SpotifyException("fetchPlaylistContents: expected a concrete Spotify playlist URI")
+        }
+        val output = ArrayList<TrackItem>()
+        var expectedTotal: Int? = null
+        var offset = 0
+        var pages = 0
+        val seenPages = HashSet<String>()
+        val seenUids = HashSet<String>()
+        while (true) {
+            if (++pages > 10_000) throw SpotifyException("fetchPlaylistContents: playlist pagination is too long")
+            val page =
+                queryWithFallback(
+                    "fetchPlaylistContents",
+                    Queries.PLAYLIST_CONTENTS_HASHES,
+                    buildJsonObject {
+                        put("uri", uri)
+                        put("offset", offset)
+                        put("limit", PAGE_SIZE)
+                        put("includeEpisodeContentRatingsV2", true)
+                    },
+                )
+            val parsed =
+                when (val strict = parsePlaylistContentsPageStrict(page, uri)) {
+                    is StrictPlaylistContentsPage.Rejected -> throw SpotifyException("fetchPlaylistContents: ${strict.reason}")
+                    is StrictPlaylistContentsPage.Complete -> strict
+                }
+            val total = expectedTotal ?: parsed.totalCount.also { expectedTotal = it }
+            if (parsed.totalCount != total) {
+                throw SpotifyException("fetchPlaylistContents: totalCount changed during pagination")
+            }
+            val remaining = total - output.size
+            val expectedPageSize = minOf(PAGE_SIZE, remaining)
+            if (parsed.tracks.size != expectedPageSize) {
+                throw SpotifyException("fetchPlaylistContents: unexpected page size")
+            }
+            for (track in parsed.tracks) {
+                val uid = track.uid?.takeIf { it.isNotBlank() } ?: continue
+                if (!seenUids.add(uid)) throw SpotifyException("fetchPlaylistContents: repeated occurrence")
+            }
+            val pageSignature =
+                parsed.tracks.joinToString("\u0001") { track ->
+                    listOf(
+                        track.uri,
+                        track.uid.orEmpty(),
+                        track.name,
+                        track.artists.joinToString("\u0002"),
+                        track.album.orEmpty(),
+                        track.durationMs?.toString().orEmpty(),
+                    ).joinToString("\u0003")
+                }
+            if (expectedPageSize > 0 && !seenPages.add(pageSignature)) {
+                throw SpotifyException("fetchPlaylistContents: repeated playlist page")
+            }
+            output.addAll(parsed.tracks)
+            onProgress?.invoke(output.size, total)
+            if (output.size == total) break
+            offset += parsed.tracks.size
+        }
+        return PlaylistSyncSnapshot(totalCount = expectedTotal ?: 0, tracks = reindex(output))
+    }
+
     suspend fun playlistTracks(
         uri: String,
         maxTracks: Int = Int.MAX_VALUE,

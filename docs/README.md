@@ -30,6 +30,7 @@ Read these when working on the corresponding feature. They are not prerequisites
 | Audio processing and equalizer profiles | [Audio processing](audio-processing.md) |
 | iOS casting and LAN streaming | [iOS casting](ios-casting.md) |
 | iOS Opus playback | [iOS Opus](ios-opus.md) |
+| Spotify playlist sync and folders | [Spotify sync](spotify-sync.md) |
 
 ## Release and CI
 

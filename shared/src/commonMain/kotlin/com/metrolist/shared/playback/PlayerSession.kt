@@ -10,6 +10,15 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.flow.StateFlow
 
+interface ShuffleModeControls {
+    /** Remote sessions that only support a shuffle toggle expose no local mode. */
+    val shuffleMode: StateFlow<ShuffleMode?>
+
+    fun setShuffleMode(mode: ShuffleMode)
+
+    fun reshuffleQueue()
+}
+
 interface PlayerSession {
     val isConnected: StateFlow<Boolean>
     val currentSong: StateFlow<SongItem?>

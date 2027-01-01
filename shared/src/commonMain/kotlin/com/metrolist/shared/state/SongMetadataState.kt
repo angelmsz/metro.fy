@@ -100,10 +100,22 @@ object SongMetadataState {
     private val playlistPlays = playbackChanges { playlistLastPlayTimes() }
 
     @Composable
-    fun albumLastPlays(): Map<String, Long>? = albumPlays.collectAsState(initial = null).value
+    fun albumLastPlays(): Map<String, Long>? {
+        val databaseTimes = albumPlays.collectAsState(initial = null).value
+        val recentTimes = RecentCollectionPlaybackTracker.albumLastPlays.collectAsState().value
+        return remember(databaseTimes, recentTimes) {
+            databaseTimes?.let { mergeLastPlayMaps(it, recentTimes) }
+        }
+    }
 
     @Composable
-    fun playlistLastPlays(): Map<String, Long>? = playlistPlays.collectAsState(initial = null).value
+    fun playlistLastPlays(): Map<String, Long>? {
+        val databaseTimes = playlistPlays.collectAsState(initial = null).value
+        val recentTimes = RecentCollectionPlaybackTracker.playlistLastPlays.collectAsState().value
+        return remember(databaseTimes, recentTimes) {
+            databaseTimes?.let { mergeLastPlayMaps(it, recentTimes) }
+        }
+    }
 
     private val snapshotLock = SynchronizedObject()
     private val _revision = MutableStateFlow(0L)

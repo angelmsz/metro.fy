@@ -46,6 +46,32 @@ Metrolist removes matches before choosing the next track for crossfade or gaples
 
 The filtered list uses data from NuclearBlox's SoundProof under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) and [Soul0verAI by xoundbyte](https://github.com/xoundbyte/soul-over-ai) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+## Metro.fy playlist playback and shuffle on Android
+
+The playlist uses the same sorted presentation for its rows and playback. A duplicate song is
+identified by its playlist occurrence. Dragging edits the original order of an editable playlist.
+Open **Sort** next to playlist search to choose an order. Tap the active criterion again to
+reverse it, or use the direction row. **Reorder** opens the original order for dragging in
+editable playlists. Tap **Done** to finish.
+
+Swipe a playlist track or suggestion right to add it to the queue or left to toggle its like.
+The **You** badge marks each manually added entry, including the current song. Other copies
+of the same song keep their own source. In the queue, selection applies to upcoming tracks.
+**Shuffle again** keeps the current track,
+played history and the contiguous block of manually queued songs.
+
+Tap shuffle in the player to turn it on or off. Hold the button or use the queue options
+to choose between normal playback, standard shuffle, **Smart Shuffle** and **Fewer
+repeats**. Smart Shuffle interleaves eligible songs from the personal mixes and marks them
+with a sparkle. It falls back to standard shuffle when recommendations are unavailable.
+Leaving Smart Shuffle drops pending recommendations. The playlist itself stays unchanged.
+Fewer repeats uses visible play counts and the most recent listen, randomizing ties. Saved
+queues include the shuffle mode and occurrence order. Older queues with only the shuffle
+flag restore as standard shuffle when that flag is enabled.
+
+A playlist or album enters the recent collections after a qualifying listen is recorded.
+Preparing a paused queue or playing with history paused does not add a recent collection.
+
 ## Android track transitions
 
 When crossfade is disabled, or same-album gapless is enabled for consecutive tracks on one album, Android adds the resolved next audio source to the active ExoPlayer playlist before the current track ends. ExoPlayer handles the boundary without replacing the player or its audio session. Output volume applies user, sleep timer and normalization attenuation gains, while `NormalizationAudioProcessor` handles boost on PCM. Android applies [shared-session crossfades](audio-processing.md#equalizer-and-gain) to each player's PCM samples. Offload requires gapless support only for queued same-album gapless transitions and stays disabled when either queued track needs normalization boost.
