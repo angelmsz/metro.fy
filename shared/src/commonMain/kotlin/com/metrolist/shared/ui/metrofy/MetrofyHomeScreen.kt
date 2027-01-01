@@ -162,6 +162,7 @@ internal fun MetrofyHomeContent(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onProfileClick: (() -> Unit)?,
+    updateBanner: (@Composable () -> Unit)? = null,
 ) {
     var filter by remember { mutableStateOf(MetrofyHomeFilter.ALL) }
     val allLabel = stringResource(Res.string.filter_all)
@@ -799,6 +800,10 @@ internal fun MetrofyHomeContent(
                     Spacer(Modifier.width(16.dp))
                 }
             }
+        }
+
+        updateBanner?.let { banner ->
+            item(key = "home_update_banner") { banner() }
         }
 
         if (showLoading) {

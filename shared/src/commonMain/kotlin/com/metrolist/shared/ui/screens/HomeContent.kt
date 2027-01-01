@@ -227,6 +227,7 @@ fun HomeContent(
     shelfCache: HomeShelfCache? = null,
     onPlaySongs: ((List<SongItem>) -> Unit)? = null,
     onProfileClick: (() -> Unit)? = null,
+    updateBanner: (@Composable () -> Unit)? = null,
 ) {
     if (Settings.shared.spotifyUiEnabled) {
         MetrofyHomeContent(
@@ -242,6 +243,7 @@ fun HomeContent(
             listState = listState,
             contentPadding = contentPadding,
             onProfileClick = onProfileClick,
+            updateBanner = updateBanner,
         )
         return
     }
@@ -270,6 +272,9 @@ fun HomeContent(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(if (isWide) 16.dp else 8.dp),
         ) {
+            updateBanner?.let { banner ->
+                item(key = "home_update_banner") { banner() }
+            }
             header?.invoke(this, horizontalShelves)
 
             renderHomeShelves(

@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +36,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -59,6 +63,11 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -70,12 +79,19 @@ import com.metrolist.android.ui.component.tabContentTopPadding
 import com.metrolist.android.ui.components.handleItemClick
 import com.metrolist.android.ui.menu.MediaMenuBottomSheet
 import com.metrolist.android.ui.utils.playSong
+import com.metrolist.android.update.AppUpdateManager
+import com.metrolist.android.update.AppUpdateState
+import com.metrolist.android.update.GitHubRelease
+import com.metrolist.android.update.UpdateFailure
 import com.metrolist.android.viewmodels.HomeViewModel
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.account_downloading_nightly_update
+import com.metrolist.shared.generated.resources.account_downloading_update
 import com.metrolist.shared.generated.resources.home_load_failed
 import com.metrolist.shared.generated.resources.home_offline_empty
 import com.metrolist.shared.generated.resources.no_playable_items
+import com.metrolist.shared.generated.resources.percent_symbol
 import com.metrolist.shared.generated.resources.pin_to_speed_dial
 import com.metrolist.shared.generated.resources.player_not_ready
 import com.metrolist.shared.generated.resources.recognize_music
@@ -84,6 +100,10 @@ import com.metrolist.shared.generated.resources.refreshing
 import com.metrolist.shared.generated.resources.shuffle
 import com.metrolist.shared.generated.resources.try_again
 import com.metrolist.shared.generated.resources.unpin_from_speed_dial
+import com.metrolist.shared.generated.resources.updates_action
+import com.metrolist.shared.generated.resources.updates_install
+import com.metrolist.shared.generated.resources.updates_installing_title
+import com.metrolist.shared.generated.resources.updates_retry
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.BrowseItem
 import com.metrolist.shared.model.SongItem
@@ -138,6 +158,7 @@ fun HomeScreen(
     onNavigateToHomeSection: (HomeShelf) -> Unit = {},
     onNavigateToLibrary: (LibraryFilterType?) -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    onUpdateAction: (AppUpdateState) -> Unit = {},
     floatingActionsBottomInset: State<Dp>,
     scrollToTopEvents: Flow<Long> = emptyFlow(),
     viewModel: HomeViewModel = koinViewModel<HomeViewModel>(),
@@ -158,6 +179,18 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val networkState by PlaybackNetworkStateStore.state.collectAsStateWithLifecycle()
     val isOffline = !networkState.connected
+    val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+    val updateBanner: (@Composable () -> Unit)? =
+        if (rootActive && updateState.homePendingRelease != null) {
+            {
+                HomeUpdatePill(
+                    state = updateState,
+                    onClick = { onUpdateAction(updateState) },
+                )
+            }
+        } else {
+            null
+        }
     val cachedSongIds by remember(database, isOffline) {
         if (isOffline) {
             database
@@ -361,6 +394,7 @@ fun HomeScreen(
                     .fillMaxSize()
                     .then(layoutTrackModifier)
                     .focusRestorer(),
+            updateBanner = updateBanner,
             header = { horizontalShelves ->
                 if (isTv) {
                     item(key = "tv_refresh") {
@@ -480,6 +514,100 @@ fun HomeScreen(
             onDismiss = { showSpeedDialSurpriseMenu = false },
             onSetPinned = viewModel.shared::setSpeedDialSurprisePinned,
         )
+    }
+}
+
+private val AppUpdateState.homePendingRelease: GitHubRelease?
+    get() =
+        when (this) {
+            is AppUpdateState.Available -> release.takeIf { it.apk != null }
+            is AppUpdateState.Downloading -> release
+            is AppUpdateState.Downloaded -> release
+            is AppUpdateState.Error -> release?.takeIf { failure != UpdateFailure.CHECK && failure != UpdateFailure.NO_APK }
+            else -> null
+        }
+
+@Composable
+private fun HomeUpdatePill(
+    state: AppUpdateState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val release = state.homePendingRelease ?: return
+    val downloading = state as? AppUpdateState.Downloading
+    val percentSymbol = stringResource(Res.string.percent_symbol)
+    val label =
+        when (state) {
+            is AppUpdateState.Downloading -> {
+                if (release.isNightly) {
+                    stringResource(Res.string.account_downloading_nightly_update)
+                } else {
+                    stringResource(Res.string.account_downloading_update, release.version)
+                }
+            }
+
+            is AppUpdateState.Downloaded -> {
+                if (state.installing) {
+                    stringResource(Res.string.updates_installing_title)
+                } else {
+                    stringResource(Res.string.updates_install)
+                }
+            }
+
+            is AppUpdateState.Error -> {
+                stringResource(Res.string.updates_retry)
+            }
+
+            else -> {
+                stringResource(Res.string.updates_action)
+            }
+        }
+    val detail =
+        if (downloading != null) {
+            "${downloading.progress}$percentSymbol"
+        } else {
+            release.version
+        }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier =
+            modifier
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .heightIn(min = 48.dp)
+                .semantics { role = Role.Button },
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector =
+                    when (state) {
+                        is AppUpdateState.Downloading -> MetrolistIcons.Outlined.Download
+                        is AppUpdateState.Downloaded -> MetrolistIcons.Filled.Download
+                        else -> MetrolistIcons.Filled.NewReleases
+                    },
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
     }
 }
 
