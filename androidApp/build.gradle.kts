@@ -6,6 +6,7 @@ import com.android.build.api.instrumentation.ClassData
 import com.android.build.api.instrumentation.FramesComputationMode
 import com.android.build.api.instrumentation.InstrumentationParameters
 import com.android.build.api.instrumentation.InstrumentationScope
+import groovy.json.JsonOutput
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -198,6 +199,18 @@ composeCompiler {
 
 val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").filter(String::isNotBlank)
 val appVersion = providers.gradleProperty("appVersion").get()
+val installedReleaseNotes =
+    providers
+        .fileContents(rootProject.layout.projectDirectory.file("docs/changelog.md"))
+        .asText
+        .get()
+        .lineSequence()
+        .dropWhile { it != "---v$appVersion" }
+        .drop(1)
+        .takeWhile { !it.startsWith("---v") && it != "## Install" }
+        .joinToString("\n")
+        .trim()
+
 // Match isCrashReportingAvailable. Nightlies never initialize Sentry.
 val includeCrashReporting = '+' !in appVersion
 val bundledLanguageXmlFactory =
@@ -304,6 +317,7 @@ android {
         vectorDrawables.useSupportLibrary = true
 
         buildConfigField("Boolean", "UPDATER_ENABLED", "true")
+        buildConfigField("String", "INSTALLED_RELEASE_NOTES", JsonOutput.toJson(installedReleaseNotes))
         buildConfigField("String", "BUNDLED_LANGUAGE_TAGS", "\"${bundledLanguageTags.joinToString(",")}\"")
     }
 
