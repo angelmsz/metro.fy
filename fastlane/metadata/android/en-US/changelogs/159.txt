@@ -1,0 +1,6 @@
+- Hold Shuffle to choose Smart Shuffle or reduce repeats.
+- Swipe right to queue a song and see which tracks you added.
+- Organize playlists in folders and search or sort tracks.
+- Review additions, removals and reordering before syncing an imported Spotify playlist.
+- Update from Home and see what's new offline after installing.
+- Fix recent playback history and improve song matching and audio caching.
