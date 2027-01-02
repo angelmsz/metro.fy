@@ -82,6 +82,7 @@ import com.metrolist.shared.constants.GridScreenPadding
 import com.metrolist.shared.constants.GridTileSpacing
 import com.metrolist.shared.constants.currentGridCells
 import com.metrolist.shared.constants.gridTileColumns
+import com.metrolist.shared.db.entities.PlaylistEntity
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.display_density
 import com.metrolist.shared.generated.resources.filter_downloaded
@@ -109,6 +110,7 @@ import com.metrolist.shared.model.isSystemPlaylist
 import com.metrolist.shared.model.librarySearchKey
 import com.metrolist.shared.model.parseDisplayCount
 import com.metrolist.shared.model.thumbnailAspectRatio
+import com.metrolist.shared.playback.QUEUE_PLAYLIST_LIKED
 import com.metrolist.shared.settings.ArtistNameAliases
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.HiddenLibraryItem
@@ -305,6 +307,8 @@ fun LibraryContent(
             onFilterChange = onFilterChange,
             onGridViewChange = onGridViewChange,
             onItemClick = onItemClick,
+            onPlaySongs = onPlaySongs,
+            manualOrder = manualOrder,
             onAutoPlaylistClick = onAutoPlaylistClick,
             itemContainer = itemContainer,
             bottomPadding = bottomPadding,
@@ -423,10 +427,16 @@ fun LibraryContent(
             else -> null
         }
     val playbackValues =
-        when {
-            effectiveSortType != LibrarySortType.RECENTLY_PLAYED -> SongMetadataState.playbackValues(playbackSort)
-            effectiveFilter == LibraryFilter.ALBUMS -> SongMetadataState.albumLastPlays()
-            else -> SongMetadataState.playlistLastPlays()
+        if (effectiveSortType == LibrarySortType.RECENTLY_PLAYED) {
+            val playlistLastPlays = SongMetadataState.playlistLastPlays()
+            val albumLastPlays = SongMetadataState.albumLastPlays()
+            when (effectiveFilter) {
+                LibraryFilter.ALBUMS -> albumLastPlays
+                LibraryFilter.PLAYLISTS -> playlistLastPlays
+                else -> mergeLastPlayMaps(playlistLastPlays, albumLastPlays)
+            }
+        } else {
+            SongMetadataState.playbackValues(playbackSort)
         }
     val presentationInput =
         remember(
@@ -1045,7 +1055,7 @@ private fun LibrarySortType.isAvailableFor(filter: LibraryFilter?): Boolean =
         }
 
         LibrarySortType.RECENTLY_PLAYED -> {
-            filter in setOf(LibraryFilter.ALBUMS, LibraryFilter.PLAYLISTS)
+            filter in setOf(LibraryFilter.ALBUMS, LibraryFilter.PLAYLISTS, null)
         }
 
         else -> {
@@ -1330,7 +1340,33 @@ internal fun sortLibraryItems(
         }
 
         LibrarySortType.RECENTLY_PLAYED -> {
-            items.sortedByLibraryMetadata(direction) { playbackValues[if (it is PlaylistItem) it.id.removePrefix("VL") else it.id] }
+            items.sortedWith { first, second ->
+                val left = first.lastPlayedTimestamp(playbackValues)
+                val right = second.lastPlayedTimestamp(playbackValues)
+                when {
+                    left != null && right != null -> {
+                        val byPlayed =
+                            if (direction == SortDirection.ASCENDING) {
+                                left.compareTo(right)
+                            } else {
+                                right.compareTo(left)
+                            }
+                        if (byPlayed != 0) byPlayed else compareLibraryTieBreak(first, second, direction)
+                    }
+
+                    left != null -> {
+                        -1
+                    }
+
+                    right != null -> {
+                        1
+                    }
+
+                    else -> {
+                        compareLibraryTieBreak(first, second, direction)
+                    }
+                }
+            }
         }
 
         LibrarySortType.MANUAL -> {
@@ -1354,6 +1390,90 @@ internal fun <T : Comparable<T>> List<YTItem>.sortedByLibraryMetadata(
                 else -> right.compareTo(left)
             }
         }.map { it.first }
+
+internal fun mergeLastPlayMaps(
+    playlistLastPlays: Map<String, Long>?,
+    albumLastPlays: Map<String, Long>?,
+): Map<String, Long>? =
+    when {
+        playlistLastPlays == null -> {
+            albumLastPlays
+        }
+
+        albumLastPlays == null -> {
+            playlistLastPlays
+        }
+
+        else -> {
+            buildMap(playlistLastPlays.size + albumLastPlays.size) {
+                putAll(playlistLastPlays)
+                albumLastPlays.forEach { (id, playedAt) ->
+                    put(id, maxOf(playedAt, playlistLastPlays[id] ?: playedAt))
+                }
+            }
+        }
+    }
+
+internal fun YTItem.lastPlayedTimestamp(playbackValues: Map<String, Long>): Long? {
+    fun lookup(id: String?): Long? = id?.let { playbackValues[it] }?.takeIf { it > 0L }
+    return when (this) {
+        is PlaylistItem -> {
+            val unprefixed = id.removePrefix("VL")
+            val prefixed = if (id.startsWith("VL")) null else "VL$id"
+            val playedIds =
+                if (id == PlaylistEntity.LIKED_PLAYLIST_ID ||
+                    id == QUEUE_PLAYLIST_LIKED ||
+                    id.equals("liked", ignoreCase = true)
+                ) {
+                    listOf(id, unprefixed, prefixed, PlaylistEntity.LIKED_PLAYLIST_ID, QUEUE_PLAYLIST_LIKED, "liked")
+                } else {
+                    listOf(id, unprefixed, prefixed)
+                }
+            playedIds.mapNotNull(::lookup).maxOrNull()
+        }
+
+        is AlbumItem -> {
+            listOfNotNull(lookup(id), lookup(playlistId)).maxOrNull()
+        }
+
+        else -> {
+            lookup(id)
+        }
+    }
+}
+
+private fun compareLibraryTieBreak(
+    first: YTItem,
+    second: YTItem,
+    direction: SortDirection,
+): Int {
+    val leftTime = first.libraryUpdatedAt ?: first.libraryAddedAt
+    val rightTime = second.libraryUpdatedAt ?: second.libraryAddedAt
+    val byTime =
+        when {
+            leftTime == null && rightTime == null -> {
+                0
+            }
+
+            leftTime == null -> {
+                1
+            }
+
+            rightTime == null -> {
+                -1
+            }
+
+            direction == SortDirection.ASCENDING -> {
+                leftTime.compareTo(rightTime)
+            }
+
+            else -> {
+                rightTime.compareTo(leftTime)
+            }
+        }
+    if (byTime != 0) return byTime
+    return first.title.lowercase().compareTo(second.title.lowercase())
+}
 
 internal val LibrarySortType.defaultDirection: SortDirection
     get() =

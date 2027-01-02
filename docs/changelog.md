@@ -1,3 +1,24 @@
+---v14.4.0
+## Reproducción y cola
+- Mantén pulsado el botón de aleatorio para elegir el modo inteligente o reducir las repeticiones. Un toque activa o desactiva el modo elegido.
+- Desliza una canción hacia la derecha para añadirla a la cola. La etiqueta «Tú» identifica las que has añadido. También puedes seleccionar varias y cambiar su orden.
+
+## Tus playlists
+- Organiza las playlists en carpetas y conserva las carpetas que importes de Spotify.
+- Busca canciones y cambia el orden desde el botón junto a Buscar. Puedes volver al orden original cuando quieras.
+- Antes de sincronizar una playlist importada de Spotify, revisa qué canciones se añadirán, se quitarán o cambiarán de posición. Las canciones que solo tienes en Metro.fy se conservan.
+
+## Actualizaciones y correcciones
+- Cuando haya una versión nueva, podrás actualizar desde Inicio. Al estrenarla verás sus novedades incluso sin conexión.
+- Corregimos el historial de reproducción y el orden al reproducir playlists. También mejoramos la caché de audio y la identificación de versiones en directo al importar canciones.
+
+## Install
+Download `Metro.fy.apk` below and open it on your phone. If you already have Metro.fy, it updates in place and keeps your library. You need Android 7 or later. Android asks for permission because the app isn't from Google Play.
+
+Found a problem? [Open an issue](https://github.com/angelmsz/metro.fy/issues). English and Spanish are both fine.
+
+Metro.fy is not affiliated with Metrolist, YouTube, Google or Spotify. Thanks to [everyone who built Metrolist](https://github.com/MetrolistGroup/Metrolist/graphs/contributors).
+
 ---v14.3.0
 # Downloads and bigger imports
 Download whole albums and playlists with one button, and bring over Spotify playlists with thousands of songs.

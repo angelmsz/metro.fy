@@ -53,8 +53,10 @@ import com.metrolist.shared.model.previewAspectRatio
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.playback.PlayerSession
+import com.metrolist.shared.playback.QUEUE_SOURCE_ADDED_MANUALLY
 import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.isRecommendedQueueSource
+import com.metrolist.shared.playback.isSmartShuffleQueueSource
 import com.metrolist.shared.repository.LyricsProviderSearch
 import com.metrolist.shared.repository.LyricsRepository
 import com.metrolist.shared.repository.USER_LYRICS_PROVIDER
@@ -2259,6 +2261,8 @@ class PlayerViewModel(
         val isLiked: Boolean = false,
         val isSaved: Boolean = false,
         val isSuggested: Boolean = false,
+        val isSmartShuffle: Boolean = false,
+        val isAddedManually: Boolean = false,
         val thumbnailAspectRatio: Float = 1f,
         val musicVideoType: String? = null,
         val checkAiLabel: Boolean = false,
@@ -2276,6 +2280,8 @@ class PlayerViewModel(
                 isLiked = false,
                 isSaved = libraryRemoveToken != null,
                 isSuggested = isSuggested,
+                isSmartShuffle = queueSourceTitle.isSmartShuffleQueueSource(),
+                isAddedManually = queueSourceTitle == QUEUE_SOURCE_ADDED_MANUALLY,
                 thumbnailAspectRatio = previewAspectRatio,
                 musicVideoType = musicVideoType,
                 checkAiLabel = !isLocal && !isUploaded && !isPodcast && !isUnavailable,

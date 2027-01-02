@@ -5,7 +5,9 @@ import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playlistimport.PlaylistImportManager
+import com.metrolist.shared.playlistimport.SongMatchEngine
 import com.metrolist.shared.playlistimport.importJson
+import com.metrolist.shared.playlistimport.toMatchSource
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -99,13 +101,12 @@ internal fun MusicLinkMetadata.matchSong(candidates: List<SongItem>): SongItem? 
     if (durationSeconds == null) return null
     val track = PlaylistImportManager.CsvTrack(title, artist, null, album = album, durationSeconds = durationSeconds)
     val plainTrack = track.copy(title = title.withoutCredits())
-    val songs =
-        candidates.filter { it.duration != null }.map { it.copy(title = it.title.withoutTranslation(plainTrack.title)) }
+    val songs = candidates.filter { it.duration != null }.map { it.copy(title = it.title.withoutTranslation(plainTrack.title)) }
     val sameRating = songs.filter { isExplicit == null || it.isExplicit == isExplicit }
     val match =
         listOf(sameRating, songs).firstNotNullOfOrNull { pool ->
-            PlaylistImportManager.bestTrackMatch(track, pool)
-                ?: PlaylistImportManager.bestTrackMatch(plainTrack, pool.map { it.copy(title = it.title.withoutCredits()) })
+            confirmedTrackMatch(track, pool)
+                ?: confirmedTrackMatch(plainTrack, pool.map { it.copy(title = it.title.withoutCredits()) })
         }
             // The services can spell an artist in different scripts, so the title and length identify the top result instead.
             ?: songs.firstOrNull()?.takeIf { song ->
@@ -115,6 +116,16 @@ internal fun MusicLinkMetadata.matchSong(candidates: List<SongItem>): SongItem? 
             }
     return match?.let { song -> candidates.first { it.id == song.id } }
 }
+
+private fun confirmedTrackMatch(
+    track: PlaylistImportManager.CsvTrack,
+    candidates: List<SongItem>,
+): SongItem? =
+    SongMatchEngine
+        .evaluate(track.toMatchSource(), candidates.map { SongMatchEngine.Candidate(it) })
+        ?.takeIf { it.confidence == SongMatchEngine.Confidence.SURE }
+        ?.candidate
+        ?.song
 
 internal fun MusicLinkMetadata.matchAlbum(candidates: List<AlbumItem>): AlbumItem? {
     val byArtist =

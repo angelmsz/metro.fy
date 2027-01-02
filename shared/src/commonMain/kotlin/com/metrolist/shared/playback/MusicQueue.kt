@@ -7,6 +7,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlin.random.Random
+import kotlin.time.Clock
+
+enum class ShuffleMode {
+    OFF,
+    STANDARD,
+    SMART,
+    LESS_REPEAT,
+}
 
 data class MusicQueueEntry(
     val key: Long,
@@ -62,11 +70,22 @@ class MusicQueue {
     private var originalEntries = emptyList<Entry>()
     private val _shuffleEnabled = MutableStateFlow(false)
     val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
-    var isShuffled: Boolean
-        get() = _shuffleEnabled.value
-        private set(value) {
-            _shuffleEnabled.value = value
-        }
+    private val _shuffleMode = MutableStateFlow(ShuffleMode.OFF)
+    val shuffleMode: StateFlow<ShuffleMode> = _shuffleMode.asStateFlow()
+    private var lessRepeatPlayCounts: Map<String, Long> = emptyMap()
+    private var lessRepeatLastUsed: Map<String, Long> = emptyMap()
+
+    private fun setShuffleState(mode: ShuffleMode) {
+        _shuffleMode.value = mode
+        _shuffleEnabled.value = mode != ShuffleMode.OFF
+    }
+
+    val isShuffled: Boolean
+        get() = _shuffleMode.value != ShuffleMode.OFF
+
+    private fun Entry.isSmartRecommendation(): Boolean = song.queueSourceTitle.isSmartShuffleQueueSource()
+
+    private fun canonicalEntries(): List<Entry> = originalEntries.filterNot { it.isSmartRecommendation() }
 
     fun snapshot(): MusicQueueSnapshot = _snapshots.value.also { it.undoIdentity = queueIdentity }
 
@@ -94,11 +113,17 @@ class MusicQueue {
         val displayed = normalized.originalIndices.map(original::get)
         originalEntries = original.filterNot { it.song.isUnavailable }
         displayedEntries = displayed.filterNot { it.song.isUnavailable }
-        isShuffled = normalized.isShuffled
+        lessRepeatPlayCounts = emptyMap()
+        lessRepeatLastUsed = emptyMap()
+        setShuffleState(
+            if (!normalized.isShuffled || displayedEntries.isEmpty()) {
+                ShuffleMode.OFF
+            } else {
+                normalized.shuffleMode.takeUnless { it == ShuffleMode.OFF } ?: ShuffleMode.STANDARD
+            },
+        )
         val playableIndex =
-            if (normalized.currentIndex <
-                0
-            ) {
+            if (normalized.currentIndex < 0) {
                 -1
             } else {
                 displayed.take(normalized.currentIndex).count { !it.song.isUnavailable }
@@ -116,7 +141,9 @@ class MusicQueue {
         val playableSongs = songs.filterNot { it.isUnavailable }
         originalEntries = playableSongs.map { Entry(nextEntryKey++, it) }
         displayedEntries = originalEntries
-        isShuffled = false
+        lessRepeatPlayCounts = emptyMap()
+        lessRepeatLastUsed = emptyMap()
+        setShuffleState(ShuffleMode.OFF)
         val selectedIndex = startIndex.coerceIn(-1, songs.lastIndex)
         val playableIndex = if (selectedIndex < 0) -1 else songs.take(selectedIndex).count { !it.isUnavailable }
         publishItems(playableIndex.coerceAtMost(playableSongs.lastIndex))
@@ -195,8 +222,16 @@ class MusicQueue {
             if (isShuffled) {
                 // Inserting each song at a random upcoming position keeps later pages mixed with the loaded ones.
                 displayedEntries.toMutableList().apply {
-                    val firstUpcoming = (_currentIndex.value + 1).coerceIn(0, size)
-                    entries.forEach { add(Random.nextInt(firstUpcoming, size + 1), it) }
+                    val start = (_currentIndex.value + 1).coerceIn(0, size)
+                    val firstUpcoming = start + pendingManualEntries().size
+                    var limit = size
+                    while (limit > firstUpcoming && this[limit - 1].song.queueSourceTitle.isRecommendationGeneratedQueueSource()) {
+                        limit--
+                    }
+                    entries.forEach {
+                        add(Random.nextInt(firstUpcoming, limit + 1), it)
+                        limit++
+                    }
                 }
             } else {
                 displayedEntries + entries
@@ -400,41 +435,160 @@ class MusicQueue {
     }
 
     fun restoreShuffleMode(enabled: Boolean) {
-        isShuffled = enabled && displayedEntries.isNotEmpty()
-        publishSnapshot()
+        if (!enabled && isShuffled) {
+            setShuffleMode(ShuffleMode.OFF)
+        } else if (enabled && !isShuffled && displayedEntries.isNotEmpty()) {
+            setShuffleState(ShuffleMode.STANDARD)
+            publishSnapshot()
+        }
     }
+
+    private fun pendingManualEntries(): List<Entry> =
+        displayedEntries.drop(_currentIndex.value + 1).takeWhile { it.song.queueSourceTitle == QUEUE_SOURCE_ADDED_MANUALLY }
 
     fun toggleShuffle(
         preserveHistory: Boolean = true,
         legacyShuffle: Boolean = false,
     ) {
         if (displayedEntries.isEmpty()) return
-        if (isShuffled && legacyShuffle) {
+        if (legacyShuffle && isShuffled && displayedEntries.none { it.isSmartRecommendation() } && pendingManualEntries().isEmpty()) {
             val current = displayedEntries.getOrNull(_currentIndex.value)
             displayedEntries = originalEntries
-            isShuffled = false
+            setShuffleState(ShuffleMode.OFF)
             publishItems(displayedEntries.indexOf(current))
             return
         }
-        val prefix =
-            if ((preserveHistory && !legacyShuffle) || isShuffled) {
-                displayedEntries.take((_currentIndex.value + 1).coerceAtLeast(0))
+        setShuffleMode(
+            mode = if (isShuffled) ShuffleMode.OFF else ShuffleMode.STANDARD,
+            preserveHistory = preserveHistory && !legacyShuffle,
+        )
+    }
+
+    fun setShuffleMode(
+        mode: ShuffleMode,
+        preserveHistory: Boolean = true,
+        recommendations: List<SongItem> = emptyList(),
+        playCounts: Map<String, Long> = emptyMap(),
+        lastUsed: Map<String, Long> = emptyMap(),
+    ) {
+        if (displayedEntries.isEmpty()) {
+            setShuffleState(ShuffleMode.OFF)
+            publishSnapshot()
+            return
+        }
+        if (mode == ShuffleMode.OFF && !isShuffled) return
+        val index = _currentIndex.value
+        val history =
+            if (preserveHistory || isShuffled) {
+                displayedEntries.take(index + 1)
             } else {
-                listOfNotNull(displayedEntries.getOrNull(_currentIndex.value))
+                listOfNotNull(displayedEntries.getOrNull(index))
             }
+        val prefix = history + pendingManualEntries()
         val retained = prefix.toSet()
-        val upcoming = originalEntries.filterNot { it in retained }
-        isShuffled = !isShuffled
-        displayedEntries =
-            prefix +
-            if (isShuffled) {
-                val (recommendations, explicit) = upcoming.partition { it.song.queueSourceTitle.isRecommendationGeneratedQueueSource() }
-                explicit.shuffled() + recommendations
-            } else {
-                upcoming
+        val canonical = canonicalEntries()
+        val addingRecommendations = mode == ShuffleMode.SMART && _shuffleMode.value == mode && recommendations.isNotEmpty()
+        val source = if (addingRecommendations) displayedEntries.filterNot { it.isSmartRecommendation() } else canonical
+        val remaining = source.filterNot { it in retained }
+        val (generated, playlist) = remaining.partition { it.song.queueSourceTitle.isRecommendationGeneratedQueueSource() }
+        val upcoming =
+            when (mode) {
+                ShuffleMode.OFF -> {
+                    remaining
+                }
+
+                ShuffleMode.STANDARD -> {
+                    playlist.shuffled() + generated
+                }
+
+                ShuffleMode.LESS_REPEAT -> {
+                    rankLessRepeated(playlist, playCounts, lastUsed) + generated
+                }
+
+                ShuffleMode.SMART -> {
+                    val unavailableIds = (prefix + remaining).mapTo(mutableSetOf()) { it.song.id }
+                    val smartEntries =
+                        if (recommendations.isEmpty()) {
+                            displayedEntries.drop(index + 1).filter { it.isSmartRecommendation() && unavailableIds.add(it.song.id) }
+                        } else {
+                            recommendations
+                                .filter { song ->
+                                    song.id.isNotBlank() &&
+                                        !song.isUnavailable &&
+                                        !song.queueSourceTitle.isRecommendationGeneratedQueueSource() &&
+                                        unavailableIds.add(song.id)
+                                }.map { song -> Entry(nextEntryKey++, song.copy(queueSourceTitle = QUEUE_SOURCE_SMART_SHUFFLE)) }
+                        }
+                    val order = if (addingRecommendations) playlist else playlist.shuffled()
+                    interleaveSmartRecommendations(order, smartEntries) + generated
+                }
             }
-        if (!isShuffled) originalEntries = displayedEntries
-        publishItems(prefix.lastIndex)
+        lessRepeatPlayCounts = if (mode == ShuffleMode.LESS_REPEAT) playCounts else emptyMap()
+        lessRepeatLastUsed = if (mode == ShuffleMode.LESS_REPEAT) lastUsed else emptyMap()
+        displayedEntries = prefix + upcoming
+        // Occurrence indices must include the current song and history even when either came from Smart Shuffle.
+        originalEntries =
+            if (mode == ShuffleMode.OFF) {
+                displayedEntries
+            } else {
+                canonical + displayedEntries.filter { it.isSmartRecommendation() }
+            }
+        setShuffleState(mode)
+        publishItems(history.lastIndex)
+    }
+
+    fun reshuffleQueue() {
+        setShuffleMode(
+            mode = if (isShuffled) _shuffleMode.value else ShuffleMode.STANDARD,
+            playCounts = lessRepeatPlayCounts,
+            lastUsed = lessRepeatLastUsed,
+        )
+    }
+
+    private fun rankLessRepeated(
+        entries: List<Entry>,
+        playCounts: Map<String, Long>,
+        lastUsed: Map<String, Long>,
+    ): List<Entry> {
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        return entries.shuffled().sortedBy { entry ->
+            val playCount = playCounts[entry.song.id] ?: 0L
+            val lastPlayed = lastUsed[entry.song.id] ?: 0L
+            val recencyPenalty =
+                when {
+                    lastPlayed <= 0L -> 0.0
+                    nowMs - lastPlayed < 7L * 24L * 60L * 60L * 1000L -> 10.0
+                    nowMs - lastPlayed < 30L * 24L * 60L * 60L * 1000L -> 3.0
+                    else -> 1.0
+                }
+            playCount * 5.0 + recencyPenalty
+        }
+    }
+
+    private fun interleaveSmartRecommendations(
+        playlistEntries: List<Entry>,
+        recommendations: List<Entry>,
+    ): List<Entry> {
+        if (playlistEntries.isEmpty() || recommendations.isEmpty()) return playlistEntries
+        val selectedRecommendations = recommendations.take(maxOf(1, playlistEntries.size / 2))
+        val result = ArrayList<Entry>(playlistEntries.size + selectedRecommendations.size)
+        var recommendationIndex = 0
+        for ((index, entry) in playlistEntries.withIndex()) {
+            result.add(entry)
+            if (recommendationIndex >= selectedRecommendations.size) continue
+            val target =
+                ((recommendationIndex + 1) * playlistEntries.size / (selectedRecommendations.size + 1))
+                    .coerceAtLeast(1)
+            if (index + 1 >= target) {
+                result.add(selectedRecommendations[recommendationIndex])
+                recommendationIndex++
+            }
+        }
+        while (recommendationIndex < selectedRecommendations.size) {
+            result.add(selectedRecommendations[recommendationIndex])
+            recommendationIndex++
+        }
+        return result
     }
 
     private fun publishItems(index: Int = _currentIndex.value) {
@@ -451,6 +605,7 @@ class MusicQueue {
                 currentIndex = index,
                 isShuffled = isShuffled,
                 recommendationsSongsOnly = recommendationsSongsOnly,
+                shuffleMode = _shuffleMode.value,
             ).also {
                 it.undoIdentity = queueIdentity
                 it.displayedEntryKeys = displayedEntries.map { entry -> entry.key }
@@ -459,10 +614,15 @@ class MusicQueue {
 
     private fun publishSnapshot() {
         _snapshots.value =
-            _snapshots.value.copy(currentIndex = _currentIndex.value, isShuffled = isShuffled).also {
-                it.undoIdentity = queueIdentity
-                it.displayedEntryKeys = displayedEntries.map { entry -> entry.key }
-            }
+            _snapshots.value
+                .copy(
+                    currentIndex = _currentIndex.value,
+                    isShuffled = isShuffled,
+                    shuffleMode = _shuffleMode.value,
+                ).also {
+                    it.undoIdentity = queueIdentity
+                    it.displayedEntryKeys = displayedEntries.map { entry -> entry.key }
+                }
     }
 }
 
@@ -477,6 +637,7 @@ data class MusicQueueSnapshot(
     val isShuffled: Boolean = false,
     val originalIndices: List<Int> = emptyList(),
     val recommendationsSongsOnly: Boolean = false,
+    val shuffleMode: ShuffleMode = if (isShuffled) ShuffleMode.STANDARD else ShuffleMode.OFF,
 ) {
     @Transient
     internal var undoIdentity: Any? = null
@@ -497,37 +658,44 @@ data class MusicQueueSnapshot(
             }
         val index = currentIndex.coerceIn(-1, displayedItems.lastIndex)
         if (!rememberShuffle && isShuffled && displayedItems.isNotEmpty()) {
-            val prefix = indices.take(index + 1)
+            val history = indices.take(index + 1)
+            val manual = indices.drop(index + 1).takeWhile { canonical[it].queueSourceTitle == QUEUE_SOURCE_ADDED_MANUALLY }
+            val prefix = history + manual
             val retained = prefix.toSet()
-            val orderedIndices = prefix + canonical.indices.filterNot { it in retained }
+            val orderedIndices =
+                prefix + canonical.indices.filterNot { it in retained || canonical[it].queueSourceTitle.isSmartShuffleQueueSource() }
             val ordered = orderedIndices.map(canonical::get)
             return copy(
                 displayedItems = ordered,
                 originalItems = ordered,
-                originalIndices = canonical.indices.toList(),
+                originalIndices = ordered.indices.toList(),
                 currentIndex = index,
                 isShuffled = false,
+                shuffleMode = ShuffleMode.OFF,
             ).also {
                 it.undoIdentity = undoIdentity
-                it.displayedEntryKeys = keysForOriginalIndices(orderedIndices)
+                it.displayedEntryKeys =
+                    displayedEntryKeys?.takeIf { keys -> keys.size == indices.size }?.let { keys ->
+                        val keyByIndex = indices.zip(keys).toMap()
+                        orderedIndices.map(keyByIndex::getValue)
+                    }
             }
         }
         return copy(
             originalItems = canonical,
             originalIndices = indices,
             currentIndex = index,
-            isShuffled =
-                isShuffled && displayedItems.isNotEmpty(),
+            isShuffled = isShuffled && displayedItems.isNotEmpty(),
+            shuffleMode =
+                if (isShuffled && displayedItems.isNotEmpty()) {
+                    shuffleMode.takeUnless { it == ShuffleMode.OFF } ?: ShuffleMode.STANDARD
+                } else {
+                    ShuffleMode.OFF
+                },
         ).also {
             it.undoIdentity = undoIdentity
-            it.displayedEntryKeys = keysForOriginalIndices(indices)
+            it.displayedEntryKeys = displayedEntryKeys?.takeIf { keys -> keys.size == displayedItems.size }
         }
-    }
-
-    private fun keysForOriginalIndices(indices: List<Int>): List<Long>? {
-        val keys = displayedEntryKeys?.takeIf { it.size == displayedItems.size } ?: return null
-        val keyByOriginalIndex = indices.withIndex().associate { (displayedIndex, originalIndex) -> originalIndex to keys[displayedIndex] }
-        return indices.mapNotNull(keyByOriginalIndex::get)
     }
 }
 

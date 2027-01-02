@@ -5,6 +5,18 @@ import com.metrolist.shared.playback.MusicQueue
 import com.metrolist.shared.playback.QUEUE_SOURCE_ADDED_MANUALLY
 import com.metrolist.shared.playback.isRecommendationGeneratedQueueSource
 
+internal fun manualQueueInsertIndex(
+    items: List<SongItem>,
+    currentIndex: Int,
+): Int {
+    val start = (currentIndex + 1).coerceIn(0, items.size)
+    var index = start
+    while (index < items.size && items[index].queueSourceTitle == QUEUE_SOURCE_ADDED_MANUALLY) {
+        index++
+    }
+    return index
+}
+
 internal fun enqueueSongs(
     queue: MusicQueue,
     songs: List<SongItem>,
@@ -14,10 +26,8 @@ internal fun enqueueSongs(
     val additions = if (preventDuplicates && !playNext) songs.asReversed().distinctBy { it.id }.asReversed() else songs
     val prepared =
         additions.map { song ->
-            if (playNext && song.queueSourceTitle.isRecommendationGeneratedQueueSource()) {
+            if (playNext || !song.queueSourceTitle.isRecommendationGeneratedQueueSource()) {
                 song.copy(queueSourceTitle = QUEUE_SOURCE_ADDED_MANUALLY)
-            } else if (!playNext && !song.queueSourceTitle.isRecommendationGeneratedQueueSource()) {
-                song.copy(queueSourceTitle = song.queueSourceTitle ?: QUEUE_SOURCE_ADDED_MANUALLY)
             } else {
                 song
             }
@@ -27,14 +37,8 @@ internal fun enqueueSongs(
     } else {
         val (recommended, manual) = prepared.partition { it.queueSourceTitle.isRecommendationGeneratedQueueSource() }
         if (preventDuplicates) queue.removeSongs(prepared.mapTo(mutableSetOf()) { it.id }, keepCurrent = true)
-        val insertIndex =
-            queue.items.value.indices.firstOrNull {
-                it > queue.currentIndex.value &&
-                    queue.items.value[it]
-                        .queueSourceTitle
-                        .isRecommendationGeneratedQueueSource()
-            }
+        val insertIndex = manualQueueInsertIndex(queue.items.value, queue.currentIndex.value)
         queue.addToQueue(manual, preventDuplicates, insertIndex)
-        queue.addToQueue(recommended, preventDuplicates)
+        if (recommended.isNotEmpty()) queue.addToQueue(recommended, preventDuplicates)
     }
 }

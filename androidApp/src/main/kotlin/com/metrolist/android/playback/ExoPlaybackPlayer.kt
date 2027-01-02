@@ -77,6 +77,7 @@ import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.playback.QueuePlaybackRequest
 import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.SeekableMediaSource
+import com.metrolist.shared.playback.ShuffleMode
 import com.metrolist.shared.playback.TokenlessStreamRenewal
 import com.metrolist.shared.playback.YouTubePlaybackReporter
 import com.metrolist.shared.playback.asManuallyAddedQueueItem
@@ -857,6 +858,7 @@ class ExoPlaybackPlayer(
     override val onEOFPlaybackInstance: SharedFlow<Long> = onEOFPlaybackInstanceState
     override val streamFailure: SharedFlow<AndroidPlaybackRecoveryRequest> = streamFailureState
     override val shuffleEnabled: StateFlow<Boolean> = queue.shuffleEnabled
+    override val shuffleMode: StateFlow<ShuffleMode> = queue.shuffleMode
     override val currentPlaybackInstanceId: Long get() = currentInstance
     override val playbackCompletedAtEof: Boolean get() = currentInstance != 0L && lastEofInstance == currentInstance
     override val loadError: StateFlow<String?> = _loadError.asStateFlow()
@@ -1716,6 +1718,28 @@ class ExoPlaybackPlayer(
 
     override fun toggleShuffle(preserveHistory: Boolean): Boolean {
         queue.toggleShuffle(preserveHistory, legacyShuffle = Settings.shared.useLegacyShuffle)
+        cancelNextIfQueueTargetChanged()
+        return queue.isShuffled
+    }
+
+    override fun setShuffleMode(
+        mode: ShuffleMode,
+        recommendations: List<SongItem>,
+        playCounts: Map<String, Long>,
+        lastUsed: Map<String, Long>,
+    ): Boolean {
+        queue.setShuffleMode(
+            mode = mode,
+            recommendations = recommendations,
+            playCounts = playCounts,
+            lastUsed = lastUsed,
+        )
+        cancelNextIfQueueTargetChanged()
+        return queue.isShuffled
+    }
+
+    override fun reshuffleQueue(): Boolean {
+        queue.reshuffleQueue()
         cancelNextIfQueueTargetChanged()
         return queue.isShuffled
     }

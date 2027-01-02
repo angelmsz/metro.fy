@@ -86,6 +86,7 @@ data class PendingImportSnapshot(
     val coverUrl: String? = null,
     val description: String? = null,
     val sourceImportId: String? = null,
+    val sourceFolderPath: List<String> = emptyList(),
     val totalSourceTracks: Int,
     val importedSoFar: Int,
     val resolvedSoFar: Int,

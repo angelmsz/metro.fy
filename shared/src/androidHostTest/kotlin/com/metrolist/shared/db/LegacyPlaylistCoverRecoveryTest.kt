@@ -5,18 +5,25 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
+import com.sun.nio.file.ExtendedOpenOption
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import kotlin.test.assertFailsWith
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [34])
@@ -114,15 +121,21 @@ class LegacyPlaylistCoverRecoveryTest {
         fixture { connection, files, cache ->
             val source = File(cache, "playlist_cover_crop_123.jpg")
             source.writeBytes(byteArrayOf())
+            assertFalse(isRecoverableLegacyCover(source, cache))
             insert(connection, uri)
             recoverLegacyPlaylistCovers(connection, files, cache, packageName)
             assertEquals(uri, thumbnail(connection))
-            source.delete()
+            source.writeBytes(byteArrayOf(3))
+            assertTrue(isRecoverableLegacyCover(source, cache))
+            assertTrue(source.delete())
             val outside = File(files, "private.jpg").apply { writeBytes(byteArrayOf(8)) }
-            Files.createSymbolicLink(source.toPath(), outside.toPath())
-            recoverLegacyPlaylistCovers(connection, files, cache, packageName)
-            assertEquals(uri, thumbnail(connection))
-            assertFalse(File(files, "playlist_covers").exists())
+            assertTrue(outside.isFile && outside.length() > 0L)
+            assertFalse(isRecoverableLegacyCover(outside, cache))
+            if (createSymbolicLink(source, outside)) {
+                recoverLegacyPlaylistCovers(connection, files, cache, packageName)
+                assertEquals(uri, thumbnail(connection))
+                assertFalse(File(files, "playlist_covers").exists())
+            }
         }
 
     @Test
@@ -157,18 +170,27 @@ class LegacyPlaylistCoverRecoveryTest {
     @Test
     fun unreadableSourcePreservesReferenceAndRetriesAfterPermissionRestored() =
         fixture { connection, files, cache ->
-            val source = File(cache, "playlist_cover_crop_123.jpg").apply { writeBytes(byteArrayOf(6)) }
+            val bytes = byteArrayOf(6)
+            val source = File(cache, "playlist_cover_crop_123.jpg").apply { writeBytes(bytes) }
             insert(connection, uri)
-            assertTrue(source.setReadable(false, false))
-            try {
-                assertFalse(source.canRead())
-                recoverLegacyPlaylistCovers(connection, files, cache, packageName)
-                assertEquals(uri, thumbnail(connection))
-            } finally {
-                assertTrue(source.setReadable(true, true))
+            if (File.separatorChar == '\\') {
+                FileChannel.open(source.toPath(), StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_READ).use {
+                    assertFailsWith<IOException> { source.inputStream().use { stream -> stream.read() } }
+                    recoverLegacyPlaylistCovers(connection, files, cache, packageName)
+                    assertEquals(uri, thumbnail(connection))
+                }
+            } else {
+                assumeTrue("The filesystem must support read permissions", source.setReadable(false, false))
+                try {
+                    assumeTrue("The test process must respect read permissions", !source.canRead())
+                    recoverLegacyPlaylistCovers(connection, files, cache, packageName)
+                    assertEquals(uri, thumbnail(connection))
+                } finally {
+                    assertTrue(source.setReadable(true, true))
+                }
             }
             recoverLegacyPlaylistCovers(connection, files, cache, packageName)
-            assertArrayEquals(byteArrayOf(6), File(thumbnail(connection)).readBytes())
+            assertArrayEquals(bytes, File(thumbnail(connection)).readBytes())
         }
 
     @Test
@@ -186,6 +208,19 @@ class LegacyPlaylistCoverRecoveryTest {
                 }
             runBlocking { LegacyPlaylistCoverRecovery(context).onOpen(connection) }
             assertArrayEquals(byteArrayOf(5), File(thumbnail(connection)).readBytes())
+        }
+
+    private fun createSymbolicLink(
+        source: File,
+        outside: File,
+    ): Boolean =
+        try {
+            Files.createSymbolicLink(source.toPath(), outside.toPath())
+            true
+        } catch (error: FileSystemException) {
+            if (File.separatorChar != '\\') throw error
+            // Windows needs Developer Mode or elevation to create symbolic links.
+            false
         }
 
     private fun fixture(block: (SQLiteConnection, File, File) -> Unit) {

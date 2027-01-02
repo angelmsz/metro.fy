@@ -11,6 +11,7 @@ import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.playback.QueuePlaybackRequest
 import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.SeekableMediaSource
+import com.metrolist.shared.playback.ShuffleMode
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +67,7 @@ interface AndroidPlaybackPlayer {
     val onEOFPlaybackInstance: SharedFlow<Long>
     val streamFailure: SharedFlow<AndroidPlaybackRecoveryRequest>
     val shuffleEnabled: StateFlow<Boolean>
+    val shuffleMode: StateFlow<ShuffleMode>
     val isShuffleEnabled: Boolean get() = shuffleEnabled.value
     val playbackInstanceId: StateFlow<Long>
     val repeatLoopCount: StateFlow<Long>
@@ -220,6 +222,15 @@ interface AndroidPlaybackPlayer {
     )
 
     fun toggleShuffle(preserveHistory: Boolean = true): Boolean
+
+    fun setShuffleMode(
+        mode: ShuffleMode,
+        recommendations: List<SongItem> = emptyList(),
+        playCounts: Map<String, Long> = emptyMap(),
+        lastUsed: Map<String, Long> = emptyMap(),
+    ): Boolean
+
+    fun reshuffleQueue(): Boolean
 
     fun restoreShuffleMode(enabled: Boolean)
 

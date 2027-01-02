@@ -55,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,6 +84,7 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.about
 import com.metrolist.shared.generated.resources.add
 import com.metrolist.shared.generated.resources.add_to_library
+import com.metrolist.shared.generated.resources.add_to_playlist
 import com.metrolist.shared.generated.resources.album
 import com.metrolist.shared.generated.resources.album_order_original
 import com.metrolist.shared.generated.resources.artist
@@ -128,6 +130,9 @@ import com.metrolist.shared.model.displayThumbnailUrl
 import com.metrolist.shared.model.filterForPlaylistSearch
 import com.metrolist.shared.model.matchesNormalizedSongQuery
 import com.metrolist.shared.model.organizeMetrofyArtistSections
+import com.metrolist.shared.model.playlistLazyItemKeys
+import com.metrolist.shared.model.playlistOccurrenceIdentity
+import com.metrolist.shared.model.playlistSearchIndices
 import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.settings.displayTitle
 import com.metrolist.shared.state.SongLikeState
@@ -136,6 +141,7 @@ import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.LocalDownloadedSongIds
 import com.metrolist.shared.ui.components.ModalBottomSheet
 import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.ui.components.rememberItemPlayback
 import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
@@ -145,6 +151,8 @@ import com.metrolist.shared.utils.formatDuration
 import com.metrolist.shared.utils.normalizeForSearch
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Composable
 private fun MetrofyScrimIconButton(
@@ -630,6 +638,9 @@ private fun MetrofyTrackRow(
     onSaveClick: (() -> Unit)? = null,
     showArtwork: Boolean = false,
     showIndex: Boolean = true,
+    dragHandleModifier: Modifier? = null,
+    isSelected: Boolean = false,
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val isLiked = song.id in SongLikeState.likedSongIdsState
     val downloadedIds = LocalDownloadedSongIds.current
@@ -646,10 +657,24 @@ private fun MetrofyTrackRow(
             Modifier
                 .fillMaxWidth()
                 .then(interactionModifier)
+                .background(if (isSelected) MetrofyColors.Accent.copy(alpha = 0.12f) else Color.Transparent)
                 .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (dragHandleModifier != null) {
+            Box(
+                modifier = Modifier.size(32.dp).then(dragHandleModifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MetrolistIcons.Outlined.DragHandle,
+                    contentDescription = stringResource(Res.string.sort_options),
+                    tint = MetrofyColors.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         if (showIndex) {
             Text(
                 text = (index + 1).toString(),
@@ -723,6 +748,7 @@ private fun MetrofyTrackRow(
                 touchTargetSize = 32.dp,
             )
         }
+        trailingContent?.invoke()
         if (onMenuClick != null) {
             IconButton(onClick = onMenuClick, modifier = Modifier.size(36.dp)) {
                 Icon(
@@ -854,6 +880,7 @@ private fun MetrofyFindAndSortBar(
     modifier: Modifier = Modifier,
     showSearch: Boolean = true,
     showSort: Boolean = true,
+    sortContent: (@Composable () -> Unit)? = null,
     collapsibleSearch: Boolean = false,
     searchExpanded: Boolean = false,
     onSearchExpandedChange: ((Boolean) -> Unit)? = null,
@@ -976,7 +1003,7 @@ private fun MetrofyFindAndSortBar(
                     }
                 }
             }
-        } else if (showSort) {
+        } else if (showSort || sortContent != null) {
             Spacer(Modifier.weight(1f))
         }
         if (collapsibleSearch && isExpanded) {
@@ -996,6 +1023,8 @@ private fun MetrofyFindAndSortBar(
                             keyboardController?.hide()
                         }.padding(horizontal = 8.dp, vertical = 10.dp),
             )
+        } else if (sortContent != null) {
+            sortContent()
         } else if (showSort) {
             Surface(
                 onClick = onSortClick,
@@ -1275,20 +1304,37 @@ internal fun MetrofyPlaylistContent(
     listState: LazyListState,
     contentPadding: PaddingValues,
     currentSongId: String?,
+    currentQueueItemId: String? = null,
+    currentSongOccurrenceKey: String? = null,
     isPlaying: Boolean,
     suggestions: List<SongItem>,
     emptyContent: (@Composable () -> Unit)?,
-    @Suppress("UNUSED_PARAMETER")
-    trackContainer: @Composable (SongItem, Boolean, @Composable () -> Unit) -> Unit,
     onAddSong: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     searchQuery: String = "",
     onSearchQueryChange: ((String) -> Unit)? = null,
+    searchEnabled: Boolean = true,
     onTrackLongClick: ((SongItem) -> Unit)? = null,
     scrollToSongId: String? = null,
     downloadState: CollectionDownloadState? = null,
     onDownloadClick: (() -> Unit)? = null,
+    songCountLabel: String,
+    preparedSongKeys: List<String>? = null,
+    selectionActive: Boolean = false,
+    selectionControls: (@Composable () -> Unit)? = null,
+    isTrackSelected: (SongItem) -> Boolean = { false },
+    trackTrailingContent: (@Composable (SongItem, Int) -> Unit)? = null,
+    orderControls: (@Composable () -> Unit)? = null,
+    inlineOrderControls: Boolean = false,
+    aboveOrderControls: (@Composable () -> Unit)? = null,
+    reorderMode: Boolean = false,
+    onReorder: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
+    onReorderDragStarted: () -> Unit = {},
+    onReorderFinished: () -> Unit = {},
+    onAddSuggestion: ((SongItem) -> Unit)? = null,
+    isAddingSuggestion: Boolean = false,
+    suggestionFooter: (@Composable () -> Unit)? = null,
 ) {
     if (playlist == null && songs.isEmpty()) {
         Box(modifier = modifier.fillMaxSize().background(MetrofyColors.Background), contentAlignment = Alignment.Center) {
@@ -1302,21 +1348,25 @@ internal fun MetrofyPlaylistContent(
         }
         return
     }
-    val seedUrl =
-        previewThumbnail ?: playlist?.thumbnail ?: artworkSongs.firstOrNull()?.thumbnail
+    val seedUrl = previewThumbnail ?: playlist?.thumbnail ?: artworkSongs.firstOrNull()?.thumbnail
     val artworkUrl = previewThumbnail ?: playlist?.thumbnail
     val isLikedSongs = remember(playlist?.id) { playlist.isLikedSongsPlaylist() }
     val isPlaylistPlaying = isPlaying && songs.any { it.id == currentSongId }
     val swipeFeedback = rememberMetrofySwipeFeedback()
     var savedInSheetSong by remember { mutableStateOf<SongItem?>(null) }
     var showPeopleSheet by remember(playlist?.id) { mutableStateOf(false) }
-    var showSortPicker by remember(playlist?.id) { mutableStateOf(false) }
-    var isPlaylistSearchOpen by remember(playlist?.id) { mutableStateOf(false) }
+    var isPlaylistSearchOpen by remember(playlist?.id) { mutableStateOf(searchQuery.isNotBlank()) }
     val changesSavedLabel = stringResource(Res.string.saved)
-    val defaultSortLabel = stringResource(Res.string.playlist_order_original)
     val metadataRevision by SongMetadataState.revision.collectAsState()
-    val totalDurationSeconds = remember(songs) { songs.sumOf { it.duration?.takeIf { d -> d > 0L } ?: 0L } }
-    val formattedDuration = formatMetrofyCollectionDuration(totalDurationSeconds)
+    val currentSongIdState = rememberUpdatedState(currentSongId)
+    val currentQueueItemIdState = rememberUpdatedState(currentQueueItemId)
+    val currentSongOccurrenceKeyState = rememberUpdatedState(currentSongOccurrenceKey)
+    val isPlayingState = rememberUpdatedState(isPlaying)
+    val preferQueueItemId =
+        rememberUpdatedState(
+            currentQueueItemId != null &&
+                (songs.any { it.id == currentQueueItemId } || suggestions.any { it.id == currentQueueItemId }),
+        )
     var internalQuery by remember(playlist?.id) { mutableStateOf("") }
     val externalSearch = onSearchQueryChange
     val rawQuery = if (externalSearch != null) searchQuery else internalQuery
@@ -1333,48 +1383,65 @@ internal fun MetrofyPlaylistContent(
         focusManager.clearFocus()
         keyboardController?.hide()
     }
-    var playlistSort by remember(playlist?.id) { mutableStateOf(MetrofyCollectionSort.DEFAULT) }
-    val displayedSongs =
-        remember(songs, playlistQuery, externalSearch, playlistSort, metadataRevision) {
-            // Callers driving search externally already provide the filtered list.
-            val indexed =
-                if (externalSearch == null) {
-                    val term = playlistQuery.normalizeForSearch()
-                    if (term.isEmpty()) {
-                        songs.mapIndexed { index, song -> index to song }
-                    } else {
-                        songs.mapIndexedNotNull { index, song ->
-                            if (song.matchesNormalizedSongQuery(term)) index to song else null
-                        }
-                    }
-                } else {
-                    songs.mapIndexed { index, song -> index to song }
-                }
-            when (playlistSort) {
-                MetrofyCollectionSort.DEFAULT -> {
-                    indexed
-                }
-
-                MetrofyCollectionSort.TITLE -> {
-                    indexed.sortedBy { it.second.displayTitle.lowercase() }
-                }
-
-                MetrofyCollectionSort.ARTIST -> {
-                    indexed.sortedWith(
-                        compareBy<Pair<Int, SongItem>> {
-                            it.second.artists
-                                .displayNames()
-                                .lowercase()
-                        }.thenBy { it.second.displayTitle.lowercase() },
-                    )
-                }
+    LaunchedEffect(reorderMode) {
+        if (reorderMode && rawQuery.isNotEmpty()) {
+            updateQuery("")
+            isPlaylistSearchOpen = false
+        }
+    }
+    val displayedIndices =
+        remember(songs, playlistQuery, externalSearch == null) {
+            if (externalSearch == null && playlistQuery.isNotEmpty()) {
+                songs.playlistSearchIndices(playlistQuery)
+            } else {
+                null
             }
         }
+    val displayedSongs = remember(songs, displayedIndices) { displayedIndices?.map(songs::get) ?: songs }
+    val songKeys =
+        if (preparedSongKeys != null && preparedSongKeys.size == songs.size &&
+            (externalSearch != null || displayedIndices == null)
+        ) {
+            preparedSongKeys
+        } else {
+            remember(displayedSongs) { displayedSongs.playlistLazyItemKeys() }
+        }
+    val songIndexByKey by rememberUpdatedState(
+        remember(songKeys, reorderMode) {
+            if (reorderMode) songKeys.withIndex().associate { (index, key) -> key to index } else emptyMap()
+        },
+    )
+    val moveSong by rememberUpdatedState(onReorder)
+    var dragWasActive by remember { mutableStateOf(false) }
+    val reorderableState =
+        if (reorderMode) {
+            rememberReorderableLazyListState(listState) { from, to ->
+                val fromIndex = songIndexByKey[from.key]
+                val toIndex = songIndexByKey[to.key]
+                if (fromIndex != null && toIndex != null && fromIndex != toIndex) {
+                    listState.requestScrollToItem(
+                        listState.firstVisibleItemIndex,
+                        listState.firstVisibleItemScrollOffset,
+                    )
+                    moveSong(fromIndex, toIndex)
+                }
+            }
+        } else {
+            null
+        }
+    LaunchedEffect(reorderableState?.isAnyItemDragging == true) {
+        if (reorderableState?.isAnyItemDragging == true) {
+            dragWasActive = true
+        } else if (dragWasActive) {
+            dragWasActive = false
+            onReorderFinished()
+        }
+    }
     var pendingScrollSongId by rememberSaveable(scrollToSongId) { mutableStateOf(scrollToSongId) }
     LaunchedEffect(pendingScrollSongId, displayedSongs, playlistQuery) {
         val songId = pendingScrollSongId ?: return@LaunchedEffect
         if (playlistQuery.isNotEmpty()) return@LaunchedEffect
-        val songIndex = displayedSongs.indexOfFirst { (_, song) -> song.id == songId }
+        val songIndex = displayedSongs.indexOfFirst { song -> song.id == songId }
         if (songIndex < 0) return@LaunchedEffect
         listState.scrollToItem(songIndex + 1)
         pendingScrollSongId = null
@@ -1387,11 +1454,6 @@ internal fun MetrofyPlaylistContent(
     val findInPlaylistPlaceholder = stringResource(Res.string.search)
     val addLabel = stringResource(Res.string.add)
     val editLabel = stringResource(Res.string.edit)
-    val subtitle =
-        listOfNotNull(
-            text.songCount(songs.size),
-            formattedDuration,
-        ).joinToString(separator = " • ")
     Box(modifier = modifier.fillMaxSize().background(MetrofyColors.Background)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -1402,7 +1464,7 @@ internal fun MetrofyPlaylistContent(
                 MetrofyDetailHeader(
                     seedUrl = seedUrl,
                     title = playlist?.title.orEmpty(),
-                    subtitle = subtitle,
+                    subtitle = songCountLabel,
                     description = playlist?.description,
                     artworkUrl = artworkUrl,
                     circular = false,
@@ -1423,16 +1485,34 @@ internal fun MetrofyPlaylistContent(
                     topPadding = contentPadding.calculateTopPadding(),
                     isLikedSongs = isLikedSongs,
                     topContent = {
-                        MetrofyFindAndSortBar(
-                            query = rawQuery,
-                            onQueryChange = updateQuery,
-                            placeholder = findInPlaylistPlaceholder,
-                            sort = playlistSort,
-                            onSortClick = { showSortPicker = true },
-                            collapsibleSearch = true,
-                            searchExpanded = playlistSearchExpanded,
-                            onSearchExpandedChange = { expanded -> isPlaylistSearchOpen = expanded },
-                        )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            val showSearch = searchEnabled && !reorderMode
+                            if (!selectionActive && (showSearch || inlineOrderControls)) {
+                                MetrofyFindAndSortBar(
+                                    query = rawQuery,
+                                    onQueryChange = updateQuery,
+                                    placeholder = findInPlaylistPlaceholder,
+                                    sort = MetrofyCollectionSort.DEFAULT,
+                                    onSortClick = {},
+                                    showSearch = showSearch,
+                                    sortContent = orderControls.takeIf { inlineOrderControls },
+                                    showSort = false,
+                                    collapsibleSearch = true,
+                                    searchExpanded = playlistSearchExpanded,
+                                    onSearchExpandedChange = { expanded -> isPlaylistSearchOpen = expanded },
+                                )
+                            }
+                            aboveOrderControls?.let { controls ->
+                                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+                                    controls()
+                                }
+                            }
+                            orderControls?.takeUnless { inlineOrderControls }?.let { controls ->
+                                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                    controls()
+                                }
+                            }
+                        }
                     },
                     bottomContent =
                         if (addSongAction != null || editAction != null) {
@@ -1481,28 +1561,61 @@ internal fun MetrofyPlaylistContent(
                         )
                     }
                 }
+            } else if (displayedSongs.isEmpty() && emptyContent != null) {
+                item(key = "spotify_playlist_empty") { emptyContent() }
             }
-            items(displayedSongs, key = { (originalIndex, song) -> "${song.id}:$originalIndex" }) { (originalIndex, song) ->
-                MetrofySongSwipeRow(
-                    song = song,
-                    feedbackState = swipeFeedback,
-                    onChangeClick = { savedInSheetSong = it },
-                ) {
-                    MetrofyTrackRow(
-                        index = originalIndex,
+            itemsIndexed(
+                displayedSongs,
+                key = { index, _ -> songKeys[index] },
+            ) { index, song ->
+                val sourceIndex = displayedIndices?.getOrNull(index) ?: index
+                val itemKey = songKeys[index]
+                val playback by rememberItemPlayback(
+                    itemId = song.id,
+                    currentSongId = currentSongIdState,
+                    isPlaying = isPlayingState,
+                    currentQueueItemId = currentQueueItemIdState,
+                    preferQueueItemId = preferQueueItemId,
+                    occurrenceKey = song.playlistOccurrenceIdentity(),
+                    currentOccurrenceKey = currentSongOccurrenceKeyState,
+                )
+                val rowContent: @Composable (Modifier) -> Unit = { dragModifier ->
+                    MetrofySongSwipeRow(
                         song = song,
-                        isCurrent = song.id == currentSongId,
-                        isPlaying = isPlaying,
-                        onClick = { onTrackClick(song, originalIndex) },
-                        onMenuClick = { onTrackMenuClick(song, originalIndex) },
-                        onLongClick = onTrackLongClick?.let { callback -> { callback(song) } },
-                        onSaveClick = { savedInSheetSong = song },
-                        showArtwork = true,
-                        showIndex = false,
-                    )
+                        feedbackState = swipeFeedback,
+                        onChangeClick = { savedInSheetSong = it },
+                        enabled = !selectionActive,
+                    ) {
+                        MetrofyTrackRow(
+                            index = index,
+                            song = song,
+                            isCurrent = playback.isCurrent,
+                            isPlaying = playback.isPlaying,
+                            onClick = { onTrackClick(song, sourceIndex) },
+                            onMenuClick = if (trackTrailingContent == null) ({ onTrackMenuClick(song, sourceIndex) }) else null,
+                            onLongClick = onTrackLongClick?.let { callback -> { callback(song) } },
+                            onSaveClick = if (selectionActive) null else ({ savedInSheetSong = song }),
+                            showArtwork = true,
+                            showIndex = false,
+                            dragHandleModifier = dragModifier.takeIf { reorderMode },
+                            isSelected = selectionActive && isTrackSelected(song),
+                            trailingContent = trackTrailingContent?.let { trailing -> { trailing(song, sourceIndex) } },
+                        )
+                    }
+                }
+                if (reorderMode && reorderableState != null) {
+                    ReorderableItem(state = reorderableState, key = itemKey) {
+                        val dragModifier =
+                            Modifier.draggableHandle(
+                                onDragStarted = { onReorderDragStarted() },
+                            )
+                        rowContent(dragModifier)
+                    }
+                } else {
+                    rowContent(Modifier)
                 }
             }
-            if (suggestions.isNotEmpty() && playlistQuery.isEmpty()) {
+            if (suggestions.isNotEmpty() && playlistQuery.isEmpty() && !selectionActive && !reorderMode) {
                 item(key = "spotify_playlist_suggestions_title") {
                     Text(
                         text = text.suggestions,
@@ -1514,6 +1627,23 @@ internal fun MetrofyPlaylistContent(
                 }
                 itemsIndexed(suggestions, key = { index, song -> "suggestion:${song.id}:$index" }) { index, song ->
                     val actualIndex = songs.size + index
+                    val suggestionTrailing: (@Composable () -> Unit)? =
+                        onAddSuggestion?.let { add ->
+                            {
+                                IconButton(
+                                    onClick = { add(song) },
+                                    enabled = !isAddingSuggestion && !song.isUnavailable,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = MetrolistIcons.AutoMirrored.Outlined.PlaylistAdd,
+                                        contentDescription = stringResource(Res.string.add_to_playlist),
+                                        tint = MetrofyColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
                     MetrofySongSwipeRow(
                         song = song,
                         feedbackState = swipeFeedback,
@@ -1527,13 +1657,22 @@ internal fun MetrofyPlaylistContent(
                             onClick = { onTrackClick(song, actualIndex) },
                             onMenuClick = { onTrackMenuClick(song, actualIndex) },
                             onSaveClick = { savedInSheetSong = song },
+                            trailingContent = suggestionTrailing,
                         )
+                    }
+                }
+                if (suggestionFooter != null) {
+                    item(key = "spotify_playlist_suggestions_footer") {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { suggestionFooter() }
                     }
                 }
             }
             if (paginationContent != null) {
                 item(key = "spotify_playlist_pagination") { paginationContent() }
             }
+        }
+        if (selectionActive && selectionControls != null) {
+            Box(modifier = Modifier.align(Alignment.TopCenter)) { selectionControls() }
         }
         MetrofySwipeFeedbackBanner(
             state = swipeFeedback,
@@ -1566,14 +1705,6 @@ internal fun MetrofyPlaylistContent(
                             }
                         }
                     },
-            )
-        }
-        if (showSortPicker) {
-            MetrofySortPickerSheet(
-                selected = playlistSort,
-                defaultLabel = defaultSortLabel,
-                onSelect = { playlistSort = it },
-                onDismiss = { showSortPicker = false },
             )
         }
     }

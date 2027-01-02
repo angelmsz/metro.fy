@@ -1,7 +1,20 @@
 package com.metrolist.shared.spotifyimport
 
+import com.metrolist.shared.db.entities.ImportTrackMatch
+import com.metrolist.shared.db.entities.PlaylistEntity
+import com.metrolist.shared.db.entities.PlaylistSongMap
+import com.metrolist.shared.db.entities.SongEntity
+import com.metrolist.shared.db.getDesktopDatabaseBuilder
+import com.metrolist.shared.playlistimport.ImportSourceType
 import com.metrolist.shared.playlistimport.PlaylistImportManager
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.spotifyimport.SpotifyPlaylistSyncException
+import com.metrolist.shared.spotifyimport.SpotifySyncBaselineEntry
+import com.metrolist.shared.spotifyimport.SpotifySyncErrorKind
+import com.metrolist.shared.spotifyimport.SpotifySyncFinalRow
+import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
+import com.russhwolf.settings.MapSettings
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -30,17 +43,20 @@ import meow.nyx.spotlib.SpotifyConfig
 import meow.nyx.spotlib.SpotifyException
 import meow.nyx.spotlib.SpotifySession
 import meow.nyx.spotlib.SpotifySessionExpiredException
+import meow.nyx.spotlib.StrictPlaylistContentsPage
 import meow.nyx.spotlib.TrackItem
 import meow.nyx.spotlib.addTracksToPlaylist
 import meow.nyx.spotlib.moveItemsInPlaylist
 import meow.nyx.spotlib.parseLibraryPage
 import meow.nyx.spotlib.parsePlaylistContentsPage
+import meow.nyx.spotlib.parsePlaylistContentsPageStrict
 import meow.nyx.spotlib.removeTracksFromPlaylist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertFailsWith
 
@@ -785,6 +801,450 @@ class SpotifyImportTest {
     }
 
     @Test
+    fun `strict playlist parser rejects incomplete filtered or malformed responses`() {
+        val rejected =
+            listOf(
+                """{"data":{"playlistV2":{}}}""",
+                """{"data":{"playlistV2":{"content":{"items":[]}}}}""",
+                """{"data":{"playlistV2":{"content":{"totalCount":1}}}}""",
+                """{"data":{"playlistV2":{"content":{"totalCount":1,"items":[{"itemV2":{"data":{"uri":"spotify:episode:x","name":"Episode","__typename":"Episode"}}}]}}}}""",
+                """{"data":{"playlistV2":{"content":{"totalCount":1,"items":[{"itemV2":{"data":{"uri":"spotify:local:x","name":"Local","__typename":"Track"}}}]}}}}""",
+                """{"data":{"playlistV2":{"content":{"totalCount":1,"items":[{"itemV2":{"data":{"uri":"spotify:track:x","name":"Track","__typename":"Track"}}},null]}}}}""",
+                """{"data":{"playlistV2":{"content":{"totalCount":1,"items":[{"itemV2":{"data":{"uri":"","name":"Track","__typename":"Track"}}}]}}}}""",
+            )
+        rejected.forEach { json ->
+            val parsed = parsePlaylistContentsPageStrict(Json.parseToJsonElement(json).jsonObject)
+            assertTrue(json, parsed is StrictPlaylistContentsPage.Rejected)
+        }
+        val valid =
+            Json
+                .parseToJsonElement(
+                    """{"data":{"playlistV2":{"content":{"totalCount":2,"items":[{"uid":"u1","itemV2":{"data":{"uri":"spotify:track:one","name":"One","__typename":"Track"}}},{"uid":"u2","itemV2":{"data":{"uri":"spotify:track:two","name":"Two","__typename":"Track"}}}]}}}}""",
+                ).jsonObject
+        val parsed = parsePlaylistContentsPageStrict(valid)
+        assertTrue(parsed is StrictPlaylistContentsPage.Complete)
+        assertEquals(2, (parsed as StrictPlaylistContentsPage.Complete).tracks.size)
+        assertEquals(2, parsed.totalCount)
+    }
+
+    @Test
+    fun `strict sync snapshot requires complete stable pagination`() =
+        runBlocking {
+            val requestedOffsets = mutableListOf<Int>()
+            val completeClient =
+                spotifyClient(
+                    playlistResponse = { request ->
+                        val (_, offset) = pathfinderRequest(request)
+                        requestedOffsets += offset
+                        val count = if (offset == 0) 50 else 10
+                        respond(strictPlaylistTracks(count = count, total = 60, start = offset))
+                    },
+                )
+            try {
+                completeClient.loginWithSession("cookie")
+                val snapshot = completeClient.playlistTracksStrictForSync("spotify:playlist:one")
+                assertEquals(60, snapshot.totalCount)
+                assertEquals(60, snapshot.tracks.size)
+                assertEquals(listOf(0, 50), requestedOffsets)
+            } finally {
+                completeClient.close()
+            }
+
+            for (bad in listOf("missing-total", "changed-total", "filtered")) {
+                val client =
+                    spotifyClient(
+                        playlistResponse = { request ->
+                            val (_, offset) = pathfinderRequest(request)
+                            when {
+                                bad == "missing-total" -> {
+                                    respond("""{"data":{"playlistV2":{"content":{"items":[]}}}}""")
+                                }
+
+                                bad == "changed-total" && offset > 0 -> {
+                                    respond(strictPlaylistTracks(50, 61, 50))
+                                }
+
+                                bad == "filtered" && offset == 0 -> {
+                                    respond(
+                                        """{"data":{"playlistV2":{"content":{"totalCount":1,"items":[{"itemV2":{"data":{"uri":"spotify:episode:x","name":"Episode","__typename":"Episode"}}}]}}}}""",
+                                    )
+                                }
+
+                                else -> {
+                                    respond(strictPlaylistTracks(50, 60, offset))
+                                }
+                            }
+                        },
+                    )
+                try {
+                    client.loginWithSession("cookie")
+                    assertFailsWith<SpotifyException> {
+                        client.playlistTracksStrictForSync("spotify:playlist:one")
+                    }
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun `sync planner maps duplicate occurrences and preserves local rows and order`() {
+        val rows =
+            listOf(
+                LocalPlaylistRow(1, "B", 0),
+                LocalPlaylistRow(2, "A", 1),
+                LocalPlaylistRow(3, "OWN", 2),
+                LocalPlaylistRow(4, "A", 3),
+                LocalPlaylistRow(5, "C", 4),
+            )
+        val matches =
+            listOf(
+                ImportTrackMatch("LP1", "SPOTIFY", trackKey("B", "B"), "B"),
+                ImportTrackMatch("LP1", "SPOTIFY", trackKey("A", "A"), "A"),
+                ImportTrackMatch("LP1", "SPOTIFY", trackKey("C", "C"), "C"),
+            )
+        val remote =
+            listOf(
+                track("spotify:track:c", "C", "C", "u1"),
+                track("spotify:track:a", "A", "A", "u2"),
+                track("spotify:track:a", "A", "A", "u3"),
+                track("spotify:track:b", "B", "B", "u4"),
+            )
+        val plan =
+            SpotifyPlaylistSync.plan(
+                playlistId = "LP1",
+                localRows = rows,
+                matches = matches,
+                baseline = emptyList(),
+                remoteTracks = remote,
+                manualOverrides = emptyMap(),
+            )
+        assertTrue(plan.additions.isEmpty())
+        assertTrue(plan.removals.isEmpty())
+        assertEquals(listOf(3), plan.localOnlyMappingIds)
+        val desiredOrder = plan.finalRows.mapNotNull { (it as? SpotifySyncFinalRow.Existing)?.mappingId }
+        assertEquals(listOf(5, 2, 3, 4, 1), desiredOrder)
+        assertTrue(plan.orderChanges > 0)
+        assertTrue(plan.hasChanges)
+        val aAssignments =
+            plan.matchAssignments
+                .filter { it.trackKey == trackKey("A", "A") }
+                .map { it.existingMappingId }
+        assertEquals(listOf(2, 4), aAssignments)
+        assertEquals(2, plan.finalRows.count { row -> row is SpotifySyncFinalRow.Existing && row.songId == "A" })
+    }
+
+    @Test
+    fun `sync planner rejects ambiguous uris and ambiguous deletions but uses baseline occurrence ids`() {
+        val ambiguousUri =
+            runCatching {
+                val rows =
+                    listOf(
+                        LocalPlaylistRow(1, "A", 0),
+                        LocalPlaylistRow(2, "A", 1),
+                    )
+                SpotifyPlaylistSync.plan(
+                    playlistId = "LP1",
+                    localRows = rows,
+                    matches = listOf(ImportTrackMatch("LP1", "SPOTIFY", trackKey("A", "A"), "A")),
+                    baseline = emptyList(),
+                    remoteTracks =
+                        listOf(
+                            track("spotify:track:a1", "A", "A", "u1"),
+                            track("spotify:track:a2", "A", "A", "u2"),
+                        ),
+                    manualOverrides = emptyMap(),
+                )
+            }.exceptionOrNull()
+        assertTrue(ambiguousUri is SpotifyPlaylistSyncException)
+        assertEquals(SpotifySyncErrorKind.AMBIGUOUS, (ambiguousUri as SpotifyPlaylistSyncException).kind)
+
+        val ambiguousDelete =
+            runCatching {
+                SpotifyPlaylistSync.plan(
+                    playlistId = "LP1",
+                    localRows =
+                        listOf(
+                            LocalPlaylistRow(1, "A", 0),
+                            LocalPlaylistRow(2, "A", 1),
+                        ),
+                    matches = listOf(ImportTrackMatch("LP1", "SPOTIFY", trackKey("A", "A"), "A")),
+                    baseline = emptyList(),
+                    remoteTracks = emptyList(),
+                    manualOverrides = emptyMap(),
+                )
+            }.exceptionOrNull()
+        assertTrue(ambiguousDelete is SpotifyPlaylistSyncException)
+        assertEquals(SpotifySyncErrorKind.AMBIGUOUS, (ambiguousDelete as SpotifyPlaylistSyncException).kind)
+
+        val baselinePlan =
+            SpotifyPlaylistSync.plan(
+                playlistId = "LP1",
+                localRows =
+                    listOf(
+                        LocalPlaylistRow(1, "A", 0),
+                        LocalPlaylistRow(2, "A", 1),
+                    ),
+                matches = emptyList(),
+                baseline =
+                    listOf(
+                        SpotifySyncBaselineEntry(
+                            uri = "spotify:track:a",
+                            trackKey = trackKey("A", "A"),
+                            mappingId = 1,
+                        ),
+                    ),
+                remoteTracks = emptyList(),
+                manualOverrides = emptyMap(),
+            )
+        assertEquals(listOf(1), baselinePlan.removals.map { it.mappingId })
+        assertEquals(listOf(2), baselinePlan.localOnlyMappingIds)
+    }
+
+    @Test
+    fun `sync planner respects occurrence uids and does not duplicate preserved local rows`() {
+        val rows =
+            listOf(
+                LocalPlaylistRow(1, "B", 0),
+                LocalPlaylistRow(2, "A", 1),
+                LocalPlaylistRow(3, "OWN", 2),
+                LocalPlaylistRow(4, "A", 3),
+                LocalPlaylistRow(5, "C", 4),
+            )
+        val baseline =
+            listOf(
+                SpotifySyncBaselineEntry("spotify:track:b", "b", trackKey("B", "B"), 1),
+                SpotifySyncBaselineEntry("spotify:track:a", "1a", trackKey("A", "A"), 2),
+                SpotifySyncBaselineEntry("spotify:track:a", "2a", trackKey("A", "A"), 4),
+                SpotifySyncBaselineEntry("spotify:track:c", "c", trackKey("C", "C"), 5),
+            )
+        val plan =
+            SpotifyPlaylistSync.plan(
+                playlistId = "LP1",
+                localRows = rows,
+                matches = emptyList(),
+                baseline = baseline,
+                remoteTracks =
+                    listOf(
+                        track("spotify:track:b", "B", "B", "b"),
+                        track("spotify:track:a", "A", "A", "2a"),
+                        track("spotify:track:c", "C", "C", "c"),
+                    ),
+                manualOverrides = emptyMap(),
+                importSourceId = "spotify:spotify:playlist:abc",
+            )
+
+        assertEquals(listOf(2), plan.removals.map { it.mappingId })
+        assertEquals(listOf(1, 3, 4, 5), plan.finalRows.mapNotNull { (it as? SpotifySyncFinalRow.Existing)?.mappingId })
+        assertEquals(1, plan.finalRows.count { it is SpotifySyncFinalRow.Existing && it.mappingId == 3 })
+        assertEquals(4, plan.finalRows.size)
+        assertFalse(plan.needsBaseline)
+
+        val emptyRemote =
+            SpotifyPlaylistSync.plan(
+                playlistId = "LP2",
+                localRows = listOf(LocalPlaylistRow(10, "OWN", 0)),
+                matches = emptyList(),
+                baseline = emptyList(),
+                remoteTracks = emptyList(),
+                manualOverrides = emptyMap(),
+            )
+        assertEquals(1, emptyRemote.finalRows.size)
+        assertEquals(10, (emptyRemote.finalRows.single() as SpotifySyncFinalRow.Existing).mappingId)
+    }
+
+    @Test
+    fun `sync planner protects corrected rows and rejects ambiguous manual matches`() {
+        val corrected =
+            SpotifyPlaylistSync.plan(
+                playlistId = "LP1",
+                localRows = listOf(LocalPlaylistRow(1, "NEW", 0)),
+                matches = emptyList(),
+                baseline =
+                    listOf(
+                        SpotifySyncBaselineEntry(
+                            uri = "spotify:track:a",
+                            uid = "a",
+                            trackKey = trackKey("A", "A"),
+                            mappingId = 1,
+                            songId = "OLD",
+                        ),
+                    ),
+                remoteTracks = emptyList(),
+                manualOverrides = emptyMap(),
+            )
+        assertTrue(corrected.removals.isEmpty())
+        assertEquals(listOf(1), corrected.localOnlyMappingIds)
+
+        val unrelatedCorrection =
+            SpotifyPlaylistSync.plan(
+                playlistId = "LP1",
+                localRows = listOf(LocalPlaylistRow(7, "OWN", 0)),
+                matches = emptyList(),
+                baseline = emptyList(),
+                remoteTracks = emptyList(),
+                manualOverrides = mapOf(trackKey("A", "A") to "OWN"),
+            )
+        assertTrue(unrelatedCorrection.removals.isEmpty())
+        assertEquals(listOf(7), unrelatedCorrection.localOnlyMappingIds)
+
+        val ambiguousOverride =
+            runCatching {
+                SpotifyPlaylistSync.plan(
+                    playlistId = "LP1",
+                    localRows =
+                        listOf(
+                            LocalPlaylistRow(1, "A", 0),
+                            LocalPlaylistRow(2, "A", 1),
+                        ),
+                    matches = emptyList(),
+                    baseline = emptyList(),
+                    remoteTracks = listOf(track("spotify:track:a", "A", "A", "ua")),
+                    manualOverrides = mapOf(trackKey("A", "A") to "A"),
+                )
+            }.exceptionOrNull()
+        assertTrue(ambiguousOverride is SpotifyPlaylistSyncException)
+        assertEquals(SpotifySyncErrorKind.AMBIGUOUS, (ambiguousOverride as SpotifyPlaylistSyncException).kind)
+    }
+
+    @Test
+    fun `strict sync rejects repeated pages and graphql errors`() =
+        runBlocking {
+            val repeatedClient =
+                spotifyClient(
+                    playlistResponse = { request ->
+                        val (_, offset) = pathfinderRequest(request)
+                        if (offset == 0) {
+                            respond(strictPlaylistTracks(50, 100, 0))
+                        } else {
+                            respond(strictPlaylistTracks(50, 100, 0))
+                        }
+                    },
+                )
+            try {
+                repeatedClient.loginWithSession("cookie")
+                assertFailsWith<SpotifyException> { repeatedClient.playlistTracksStrictForSync("spotify:playlist:one") }
+            } finally {
+                repeatedClient.close()
+            }
+            val graphqlClient =
+                spotifyClient(
+                    playlistResponse = {
+                        respond(
+                            """{"errors":[{"message":"failed"}],"data":{"playlistV2":{"content":{"totalCount":0,"items":[]}}}}""",
+                            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                    },
+                )
+            try {
+                graphqlClient.loginWithSession("cookie")
+                assertFailsWith<SpotifyException> { graphqlClient.playlistTracksStrictForSync("spotify:playlist:one") }
+            } finally {
+                graphqlClient.close()
+            }
+            Unit
+        }
+
+    @Test
+    fun `sync apply rejects a local edit before deleting the planned row and stores the first baseline`() =
+        runBlocking {
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            val path = Files.createTempFile("spotify-sync-apply", ".db")
+            Files.deleteIfExists(path)
+            val database = getDesktopDatabaseBuilder(path.toFile()).build()
+            try {
+                val dao = database.dao()
+                dao.upsertSongEntities(
+                    listOf(
+                        SongEntity(id = "A", title = "A"),
+                        SongEntity(id = "B", title = "B"),
+                    ),
+                )
+                dao.insert(
+                    PlaylistEntity(
+                        id = "LP1",
+                        name = "Imported",
+                        isLocal = true,
+                        isEditable = true,
+                        importSourceId = "spotify:spotify:playlist:abc",
+                    ),
+                )
+                dao.insert(PlaylistSongMap(playlistId = "LP1", songId = "A", position = 0))
+                dao.insert(PlaylistSongMap(playlistId = "LP1", songId = "A", position = 1))
+                val maps = dao.playlistSongMaps("LP1", Int.MIN_VALUE)
+                val firstId = maps.first().id
+                val matches =
+                    listOf(
+                        ImportTrackMatch("LP1", ImportSourceType.SPOTIFY.name, trackKey("A", "A"), "A"),
+                    )
+                database.importTrackMatchDao().upsert(matches)
+                val playlist = dao.playlistEntityById("LP1") ?: error("Missing playlist")
+                val firstPlan =
+                    SpotifyPlaylistSync.plan(
+                        playlistId = "LP1",
+                        localRows = SpotifyPlaylistSync.fromMappings(maps),
+                        matches = matches,
+                        baseline =
+                            listOf(
+                                SpotifySyncBaselineEntry(
+                                    uri = "spotify:track:a",
+                                    uid = "ua",
+                                    trackKey = trackKey("A", "A"),
+                                    mappingId = firstId,
+                                    songId = "A",
+                                ),
+                            ),
+                        remoteTracks = emptyList(),
+                        manualOverrides = emptyMap(),
+                        importSourceId = "spotify:spotify:playlist:abc",
+                    )
+                assertEquals(listOf(firstId), firstPlan.removals.map { it.mappingId })
+                dao.replaceSongInPlaylistMapping(firstId, "B")
+
+                val manager = PlaylistImportManager(database, GlobalYouTubeRepository.instance)
+                val result = manager.applySpotifyPlaylistSync(playlist, firstPlan, emptyMap())
+                assertTrue(result.isFailure)
+                assertEquals(2, dao.playlistSongMaps("LP1", Int.MIN_VALUE).size)
+                assertEquals("B", dao.playlistSongMaps("LP1", Int.MIN_VALUE).first { it.id == firstId }.songId)
+
+                dao.replaceSongInPlaylistMapping(firstId, "A")
+                val remainingMaps = dao.playlistSongMaps("LP1", Int.MIN_VALUE)
+                dao.deletePlaylistMappings("LP1", remainingMaps.map { it.id }.filter { it != firstId })
+                val secondPlan =
+                    SpotifyPlaylistSync.plan(
+                        playlistId = "LP1",
+                        localRows = listOf(LocalPlaylistRow(firstId, "A", 0)),
+                        matches = matches,
+                        baseline = emptyList(),
+                        remoteTracks = listOf(track("spotify:track:a", "A", "A", "ua")),
+                        manualOverrides = emptyMap(),
+                        importSourceId = "spotify:spotify:playlist:abc",
+                    )
+                assertTrue(secondPlan.needsBaseline)
+                assertEquals(listOf(firstId), secondPlan.finalRows.mapNotNull { (it as? SpotifySyncFinalRow.Existing)?.mappingId })
+                val secondPlaylist = dao.playlistEntityById("LP1") ?: error("Missing playlist")
+                val applied = manager.applySpotifyPlaylistSync(secondPlaylist, secondPlan, emptyMap())
+                applied.getOrThrow()
+                assertEquals(
+                    listOf(
+                        SpotifySyncBaselineEntry(
+                            uri = "spotify:track:a",
+                            uid = "ua",
+                            trackKey = trackKey("A", "A"),
+                            mappingId = firstId,
+                            songId = "A",
+                        ),
+                    ),
+                    SpotifyPlaylistSyncBaselineStore.get("LP1", "spotify:spotify:playlist:abc"),
+                )
+            } finally {
+                database.close()
+                Files.deleteIfExists(path)
+            }
+            Unit
+        }
+
+    @Test
     fun `saved albums and followed artists map to bookmark imports`() =
         runBlocking {
             val manager =
@@ -823,6 +1283,28 @@ class SpotifyImportTest {
         """{"data":{"playlistV2":{"content":{"totalCount":$count,"items":[${List(
             count,
         ) { """{"name":"Track"}""" }.joinToString(",")}]}}}}"""
+
+    private fun strictPlaylistTracks(
+        count: Int,
+        total: Int,
+        start: Int,
+    ): String =
+        """{"data":{"playlistV2":{"content":{"totalCount":$total,"items":[${List(count) { index ->
+            val number = start + index + 1
+            """{"uid":"uid-$number","itemV2":{"data":{"uri":"spotify:track:$number","name":"Track $number","__typename":"Track","artists":{"items":[{"profile":{"name":"Artist"}}]}}}}"""
+        }.joinToString(",")}]}}}}"""
+
+    private fun track(
+        uri: String,
+        name: String,
+        artist: String,
+        uid: String,
+    ): TrackItem = TrackItem(uri = uri, name = name, artists = listOf(artist), uid = uid)
+
+    private fun trackKey(
+        title: String,
+        artist: String,
+    ): String = PlaylistImportManager.CsvTrack(title = title, artist = artist, videoId = null).matchKey()
 
     private suspend fun verifyDelayedRestoreCannotReplace(replacement: String?) =
         coroutineScope {

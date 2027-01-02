@@ -130,6 +130,7 @@ import com.metrolist.shared.playback.PlaybackRecoveryPolicy
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.playback.PlaybackSnackbarEvents
 import com.metrolist.shared.playback.QueuePlaybackRequest
+import com.metrolist.shared.playback.ShuffleMode
 import com.metrolist.shared.playback.SleepTimerController
 import com.metrolist.shared.playback.TokenlessStreamRenewal
 import com.metrolist.shared.playback.asManuallyAddedQueueItem
@@ -693,6 +694,7 @@ class MusicService :
             AndroidQueueCoordinator(
                 context = this,
                 player = player,
+                database = database,
                 scope = serviceScope,
                 _repeatMode = _repeatMode,
                 _shuffleModeEnabled = _shuffleModeEnabled,
@@ -3497,6 +3499,14 @@ class MusicService :
                 player.addToQueue(additions, playNext)
             },
         )
+    }
+
+    fun setShuffleMode(mode: ShuffleMode) {
+        queueCoordinator.applyShuffleMode(mode)
+    }
+
+    fun reshuffleQueue() {
+        queueCoordinator.reshuffleQueue()
     }
 
     fun playQueue(

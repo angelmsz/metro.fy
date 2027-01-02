@@ -222,6 +222,55 @@ internal fun parsePlaylistContentsPage(page: JsonObject): Pair<List<TrackItem>, 
     return items to (content["totalCount"]?.jsonPrimitive?.content?.toIntOrNull() ?: items.size)
 }
 
+internal sealed interface StrictPlaylistContentsPage {
+    data class Complete(
+        val tracks: List<TrackItem>,
+        val totalCount: Int,
+    ) : StrictPlaylistContentsPage
+
+    data class Rejected(
+        val reason: String,
+    ) : StrictPlaylistContentsPage
+}
+
+/**
+ * Strict parser used by destructive Spotify-to-Metro.fy synchronization. Unlike the import parser it
+ * rejects missing page metadata, unstable totals, filtered rows and malformed occurrences so a
+ * partial response can never become a deletion.
+ */
+internal fun parsePlaylistContentsPageStrict(
+    page: JsonObject,
+    expectedUri: String? = null,
+): StrictPlaylistContentsPage {
+    if ((page["errors"] as? JsonArray)?.isNotEmpty() == true) {
+        return StrictPlaylistContentsPage.Rejected("graphql errors")
+    }
+    val playlist = page.obj("data")?.obj("playlistV2") ?: return StrictPlaylistContentsPage.Rejected("missing playlistV2")
+    if (expectedUri != null && "uri" in playlist && playlist["uri"]?.jsonPrimitive?.content != expectedUri) {
+        return StrictPlaylistContentsPage.Rejected("unexpected playlist URI")
+    }
+    val content = playlist.obj("content") ?: return StrictPlaylistContentsPage.Rejected("missing content")
+    val totalCount =
+        content["totalCount"]?.jsonPrimitive?.content?.toIntOrNull()
+            ?: return StrictPlaylistContentsPage.Rejected("missing totalCount")
+    if (totalCount < 0) return StrictPlaylistContentsPage.Rejected("negative totalCount")
+    val items = content["items"] as? JsonArray ?: return StrictPlaylistContentsPage.Rejected("missing items")
+    val tracks = ArrayList<TrackItem>(items.size)
+    for ((index, raw) in items.withIndex()) {
+        val entry = raw as? JsonObject ?: return StrictPlaylistContentsPage.Rejected("malformed item")
+        val track = parseTrackItem(entry, index + 1)
+        if (!track.type.equals("Track", ignoreCase = true) || track.isLocal) {
+            return StrictPlaylistContentsPage.Rejected("filtered item")
+        }
+        if (track.name.isBlank() || track.uri.isBlank()) {
+            return StrictPlaylistContentsPage.Rejected("incomplete track")
+        }
+        tracks += track
+    }
+    if (tracks.size > totalCount) return StrictPlaylistContentsPage.Rejected("more items than totalCount")
+    return StrictPlaylistContentsPage.Complete(tracks, totalCount)
+}
+
 internal fun parseProfile(page: JsonObject): AccountProfile {
     val profile = page.obj("data")?.obj("me")?.obj("profile") ?: return AccountProfile()
     return AccountProfile(

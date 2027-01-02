@@ -15,6 +15,7 @@ import com.metrolist.android.App
 import com.metrolist.android.R
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.entities.PlaylistEntity
+import com.metrolist.shared.playlist.PlaylistFolderStore
 import com.metrolist.shared.playlistimport.CsvColumnMapping
 import com.metrolist.shared.playlistimport.ImportException
 import com.metrolist.shared.playlistimport.ImportProgressState
@@ -204,10 +205,16 @@ object AndroidPlaylistImportTransfer {
                     coverUrl = data.coverUrl,
                     description = data.description,
                     sourceImportId = data.sourceImportId,
+                    sourceFolderPath = data.sourceFolderPath,
                     savedAlbums = data.savedAlbums,
                     followedArtists = data.followedArtists,
                     source = data.source,
                 ).getOrThrow()
+                .also { completed ->
+                    completed.playlistId?.let { playlistId ->
+                        PlaylistFolderStore.applyImportedFolderPath(playlistId, data.sourceFolderPath)
+                    }
+                }
         }
 
     suspend fun resumePending(
@@ -238,6 +245,7 @@ object AndroidPlaylistImportTransfer {
                     coverUrl = snapshot.coverUrl,
                     description = snapshot.description,
                     sourceImportId = snapshot.sourceImportId,
+                    sourceFolderPath = snapshot.sourceFolderPath,
                     source = snapshot.source,
                     existingPendingImportId = snapshot.id,
                     priorTotalSourceTracks = snapshot.totalSourceTracks,
@@ -245,6 +253,13 @@ object AndroidPlaylistImportTransfer {
                     priorResolvedTracks = snapshot.resolvedSoFar,
                     onStateUpdate = update,
                 ).getOrThrow()
+                .also { completed ->
+                    if (completed.pendingTracks.isEmpty()) {
+                        completed.playlistId?.let { playlistId ->
+                            PlaylistFolderStore.applyImportedFolderPath(playlistId, snapshot.sourceFolderPath)
+                        }
+                    }
+                }
         }
     }
 
@@ -341,11 +356,17 @@ object AndroidPlaylistImportTransfer {
                                 coverUrl = data.coverUrl,
                                 description = data.description,
                                 sourceImportId = data.sourceImportId,
+                                sourceFolderPath = data.sourceFolderPath,
                                 savedAlbums = data.savedAlbums,
                                 followedArtists = data.followedArtists,
                                 onStateUpdate = onStateUpdate,
                             )
                         val completed = importResult.getOrNull()
+                        if (completed != null && completed.pendingTracks.isEmpty()) {
+                            completed.playlistId?.let { playlistId ->
+                                PlaylistFolderStore.applyImportedFolderPath(playlistId, data.sourceFolderPath)
+                            }
+                        }
                         if (completed != null && completed.pendingTracks.isNotEmpty()) {
                             batchPaused = true
                             batchPauseReason = completed.pausedReason ?: PendingImportPauseReason.RATE_LIMITED
@@ -444,6 +465,7 @@ object AndroidPlaylistImportTransfer {
                 coverUrl = data.coverUrl,
                 description = data.description,
                 sourceImportId = data.sourceImportId,
+                sourceFolderPath = data.sourceFolderPath,
                 totalSourceTracks = data.tracks.size,
                 importedSoFar = 0,
                 resolvedSoFar = 0,

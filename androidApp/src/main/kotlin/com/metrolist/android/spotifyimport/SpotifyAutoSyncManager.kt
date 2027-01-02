@@ -1,5 +1,7 @@
 package com.metrolist.android.spotifyimport
 
+import androidx.room3.immediateTransaction
+import androidx.room3.useWriterConnection
 import com.metrolist.android.playlistimport.AndroidPlaylistImportTransfer
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.entities.PlaylistEntity
@@ -15,6 +17,7 @@ import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.spotifyimport.SpotifyImportManager
+import com.metrolist.shared.spotifyimport.isEligibleLocalSpotifySyncPlaylist
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -107,9 +110,6 @@ object SpotifyAutoSyncManager {
                                 .mapNotNull { playlist -> playlist.importSourceId?.let { it to playlist } }
                                 .toMap()
                                 .toMutableMap()
-                        val unlinkedPlaylists =
-                            localPlaylists.filter { it.importSourceId == null && it.isEditable }
-                        val boundPlaylistIds = mutableSetOf<String>()
 
                         var totalAddedTracks = 0
                         var totalSyncedPlaylists = 0
@@ -136,22 +136,8 @@ object SpotifyAutoSyncManager {
 
                                 PlaylistSource.PLAYLIST -> {
                                     val sourceId = "spotify:${meta.uri}"
-                                    var existing =
-                                        byImportSource[sourceId]
-                                            ?: unlinkedPlaylists.firstOrNull { candidate ->
-                                                candidate.id !in boundPlaylistIds &&
-                                                    candidate.name.trim().equals(meta.name.trim(), ignoreCase = true)
-                                            }
-                                    if (existing == null || !existing.isEditable) continue
-
-                                    if (existing.importSourceId == null) {
-                                        database.dao().bindPlaylistImportSource(existing.id, sourceId)
-                                        existing = existing.copy(importSourceId = sourceId)
-                                        byImportSource[sourceId] = existing
-                                        boundPlaylistIds += existing.id
-                                        Timber.tag(TAG).i("Linked local playlist '%s' to %s", existing.name, sourceId)
-                                    }
-
+                                    val existing = byImportSource[sourceId]
+                                    if (existing == null || !existing.isEligibleLocalSpotifySyncPlaylist(existing.id, sourceId)) continue
                                     val outcome = syncPlaylist(database, importManager, meta, existing, force)
                                     if (outcome.addedTracks > 0 || outcome.metadataUpdated) {
                                         totalAddedTracks += outcome.addedTracks
@@ -334,8 +320,16 @@ object SpotifyAutoSyncManager {
                 description = normalizedDescription ?: existing.description,
                 lastUpdateTime = now,
             )
-        database.dao().upsert(updated)
-        if (updated.isLocal) PlaylistChanges.notifyChanged(updated.id)
+        val applied =
+            database.useWriterConnection { connection ->
+                connection.immediateTransaction {
+                    if (database.dao().playlistEntityById(existing.id) != existing) return@immediateTransaction false
+                    database.dao().upsert(updated)
+                    true
+                }
+            }
+        if (!applied) return SyncOutcome()
+        PlaylistChanges.notifyChanged(updated.id)
         Timber.tag(TAG).d("Updated metadata for playlist '%s'", existing.name)
         return SyncOutcome(metadataUpdated = true)
     }

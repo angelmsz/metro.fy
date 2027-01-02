@@ -233,6 +233,7 @@ import com.metrolist.android.ui.screens.settings.UpdatesScreen
 import com.metrolist.android.ui.theme.MetrolistTheme
 import com.metrolist.android.ui.utils.appBarScrollBehavior
 import com.metrolist.android.ui.utils.resetHeightOffset
+import com.metrolist.android.update.AppReleaseNotes
 import com.metrolist.android.update.AppUpdateManager
 import com.metrolist.android.update.AppUpdateState
 import com.metrolist.android.update.GitHubRelease
@@ -534,7 +535,10 @@ fun MetrolistApp(
                 else -> Unit
             }
         }
-        PopupVisibility(visible = YouTubeSessionState.showExpiredSessionNotice.collectAsState().value) {
+        var installedReleaseNotes by remember { mutableStateOf<AppReleaseNotes?>(null) }
+        PopupVisibility(
+            visible = YouTubeSessionState.showExpiredSessionNotice.collectAsState().value && installedReleaseNotes == null,
+        ) {
             AlertDialog(
                 onDismissRequest = YouTubeSessionState::dismissExpiredSessionNotice,
                 title = { Text(stringResource(Res.string.youtube_session_expired_title)) },
@@ -564,7 +568,6 @@ fun MetrolistApp(
         var showContinuePlaybackPrompt by rememberSaveable { mutableStateOf(false) }
 
         var updatePrompt by remember { mutableStateOf<GitHubRelease?>(null) }
-        var installedReleaseNotes by remember { mutableStateOf<GitHubRelease?>(null) }
         val updateScope = rememberCoroutineScope()
         val appUpdateState by AppUpdateManager.state.collectAsState()
         val hasPendingUpdate =
@@ -580,14 +583,38 @@ fun MetrolistApp(
             }
 
         LaunchedEffect(Unit) {
-            if (!App.claimStartupUpdateCheck()) return@LaunchedEffect
             val previousVersion = Settings.shared.lastRunAppVersion
-            val wasUpdated = previousVersion.isNotBlank() && previousVersion != BuildConfig.VERSION_NAME
+            val currentVersion = BuildConfig.VERSION_NAME
+            if (AppUpdateManager.isUpdatedFrom(previousVersion)) {
+                val notes = AppUpdateManager.releaseNotesForInstalledVersion()
+                if (notes != null) {
+                    installedReleaseNotes = notes
+                } else if (!BuildConfig.UPDATER_ENABLED || !Settings.shared.checkForUpdates) {
+                    Settings.shared.lastRunAppVersion = currentVersion
+                }
+            } else if (previousVersion != currentVersion) {
+                Settings.shared.lastRunAppVersion = currentVersion
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            if (!App.claimStartupUpdateCheck()) return@LaunchedEffect
             val available =
                 AppUpdateManager.checkAtStartup(
                     context = context,
                     networkEnabled = Settings.shared.checkForUpdates,
                 )
+            if (
+                installedReleaseNotes == null &&
+                AppUpdateManager.isUpdatedFrom(Settings.shared.lastRunAppVersion)
+            ) {
+                val notes = AppUpdateManager.releaseNotesForInstalledVersion()
+                if (notes != null) {
+                    installedReleaseNotes = notes
+                } else if (AppUpdateManager.releases.value.isNotEmpty()) {
+                    Settings.shared.lastRunAppVersion = BuildConfig.VERSION_NAME
+                }
+            }
             if (available == null) {
                 Settings.shared.updatePromptVersion = ""
                 Settings.shared.launchesSinceUpdatePrompt = 0
@@ -611,16 +638,6 @@ fun MetrolistApp(
                 } else {
                     Settings.shared.launchesSinceUpdatePrompt = launches
                 }
-            }
-            if (wasUpdated) {
-                installedReleaseNotes =
-                    AppUpdateManager.pendingReleaseForInstalledVersion()
-                        ?: AppUpdateManager.releaseForInstalledVersion()
-            }
-            if (!BuildConfig.UPDATER_ENABLED || !wasUpdated || installedReleaseNotes != null ||
-                AppUpdateManager.releases.value.isNotEmpty()
-            ) {
-                Settings.shared.lastRunAppVersion = BuildConfig.VERSION_NAME
             }
         }
 
@@ -653,7 +670,13 @@ fun MetrolistApp(
             }
         }
 
-        PopupContent(updatePrompt) { release ->
+        fun startUpdate(release: GitHubRelease) {
+            updatePrompt = null
+            navigator.navigate(Screen.UpdateDetails)
+            updateScope.launch { AppUpdateManager.download(context, release) }
+        }
+
+        PopupContent(updatePrompt.takeIf { installedReleaseNotes == null }) { release ->
             var needsInstallPermission by remember(context) { mutableStateOf(AppUpdateManager.needsInstallPermission(context)) }
             LifecycleResumeEffect(context) {
                 needsInstallPermission = AppUpdateManager.needsInstallPermission(context)
@@ -710,11 +733,7 @@ fun MetrolistApp(
                 },
                 confirmButton = {
                     TextButton(
-                        onClick = {
-                            updatePrompt = null
-                            navigator.navigate(Screen.UpdateDetails)
-                            updateScope.launch { AppUpdateManager.download(context, release) }
-                        },
+                        onClick = { startUpdate(release) },
                         shapes = ButtonDefaults.shapes(),
                     ) {
                         Text(stringResource(Res.string.updates_action))
@@ -1807,6 +1826,24 @@ fun MetrolistApp(
                                                                     pendingSearchQuery = query
                                                                     navigator.navigateToRoot(Screen.Search)
                                                                 },
+                                                                onUpdateAction = { state ->
+                                                                    when (state) {
+                                                                        is AppUpdateState.Available -> {
+                                                                            startUpdate(state.release)
+                                                                        }
+
+                                                                        is AppUpdateState.Downloading,
+                                                                        is AppUpdateState.Downloaded,
+                                                                        is AppUpdateState.Error,
+                                                                        -> {
+                                                                            updatePrompt = null
+                                                                            navigator.navigate(Screen.UpdateDetails)
+                                                                        }
+
+                                                                        else -> {
+                                                                        }
+                                                                    }
+                                                                },
                                                             )
                                                         }
                                                     CompositionLocalProvider(LocalHostDefaultProvider provides routeHostDefaults) {
@@ -1913,9 +1950,10 @@ fun MetrolistApp(
                                                     }
                                                 }
 
-                                                installedReleaseNotes?.let { release ->
+                                                installedReleaseNotes?.let { notes ->
                                                     ReleaseNotesSheet(
-                                                        release = release,
+                                                        notes = notes,
+                                                        onShown = { Settings.shared.lastRunAppVersion = BuildConfig.VERSION_NAME },
                                                         onDismiss = {
                                                             installedReleaseNotes = null
                                                             AppUpdateManager.clearPendingRelease()
@@ -2117,7 +2155,7 @@ fun MetrolistApp(
                         DynamicNotificationPill(snackbarData)
                     }
 
-                    PopupVisibility(visible = showContinuePlaybackPrompt) {
+                    PopupVisibility(visible = showContinuePlaybackPrompt && installedReleaseNotes == null) {
                         AlertDialog(
                             onDismissRequest = {
                                 playerConnection.clearPendingContinuePlayback(consumePersistedState = true)
@@ -2572,6 +2610,7 @@ fun getEntryProvider(
     libraryViewModel: LibraryViewModel,
     onSearchResultsVisible: (Boolean) -> Unit = {},
     onSearchInApp: (String) -> Unit = {},
+    onUpdateAction: (AppUpdateState) -> Unit = {},
 ): (NavKey) -> NavEntry<NavKey> =
     entryProvider<NavKey> {
         entry<Screen.Home>(metadata = navTabMetadata) {
@@ -2597,6 +2636,7 @@ fun getEntryProvider(
                     navigator.navigate(Screen.HomeSection(shelf.pageKey, shelf.title, shelf.toHomeSection()))
                 },
                 onNavigateToSettings = { navigator.navigate(Screen.Settings) },
+                onUpdateAction = onUpdateAction,
                 scrollToTopEvents = homeScrollToTopEvents,
             )
         }

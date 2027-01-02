@@ -99,6 +99,7 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.displayThumbnailUrl
+import com.metrolist.shared.playback.QUEUE_PLAYLIST_LIKED
 import com.metrolist.shared.playlist.PlaylistChanges
 import com.metrolist.shared.recommendations.MetrofyDaylistPeriod
 import com.metrolist.shared.recommendations.MetrofyMix
@@ -110,6 +111,7 @@ import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.settings.displayTitle
 import com.metrolist.shared.state.SongLikeState
+import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.ModalBottomSheet
 import com.metrolist.shared.ui.components.images.AsyncImage
@@ -160,6 +162,7 @@ internal fun MetrofyHomeContent(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onProfileClick: (() -> Unit)?,
+    updateBanner: (@Composable () -> Unit)? = null,
 ) {
     var filter by remember { mutableStateOf(MetrofyHomeFilter.ALL) }
     val allLabel = stringResource(Res.string.filter_all)
@@ -222,13 +225,54 @@ internal fun MetrofyHomeContent(
         database?.dao()?.recentEvents(limit = 60) ?: flowOf(emptyList())
     }.collectAsState(emptyList())
 
+    val playlistLastPlays = SongMetadataState.playlistLastPlays().orEmpty()
+    val albumLastPlays = SongMetadataState.albumLastPlays().orEmpty()
+
+    fun lastPlayedMs(item: YTItem): Long {
+        fun playlistTime(vararg ids: String?): Long = ids.mapNotNull { id -> id?.let { playlistLastPlays[it] } }.maxOrNull() ?: 0L
+
+        fun albumTime(vararg ids: String?): Long = ids.mapNotNull { id -> id?.let { albumLastPlays[it] } }.maxOrNull() ?: 0L
+
+        return when (item) {
+            is PlaylistItem -> {
+                if (item.id == PlaylistEntity.LIKED_PLAYLIST_ID ||
+                    item.id == QUEUE_PLAYLIST_LIKED ||
+                    item.id.equals("liked", ignoreCase = true)
+                ) {
+                    playlistTime(QUEUE_PLAYLIST_LIKED, PlaylistEntity.LIKED_PLAYLIST_ID, "liked", item.id)
+                } else {
+                    val unprefixed = item.id.removePrefix("VL")
+                    val prefixed = if (item.id.startsWith("VL")) null else "VL${item.id}"
+                    playlistTime(item.id, unprefixed, prefixed)
+                }
+            }
+
+            is AlbumItem -> {
+                albumTime(item.id, item.playlistId)
+            }
+
+            else -> {
+                0L
+            }
+        }
+    }
+
     val localPlaylists =
-        remember(allRoomPlaylists) {
+        remember(allRoomPlaylists, playlistLastPlays) {
             allRoomPlaylists
-                .filter { it.isLocal && it.id !in HOME_EXCLUDED_PLAYLIST_IDS }
+                .filter { (it.isLocal || it.bookmarkedAt != null) && it.id !in HOME_EXCLUDED_PLAYLIST_IDS }
                 .sortedWith(
-                    compareByDescending<PlaylistEntity> { it.lastUpdateTime }
-                        .thenByDescending { it.createdAt }
+                    compareByDescending<PlaylistEntity> { entity ->
+                        val byId = playlistLastPlays[entity.id] ?: 0L
+                        val byBrowse =
+                            entity.browseId?.let { browse ->
+                                maxOf(
+                                    playlistLastPlays[browse] ?: 0L,
+                                    playlistLastPlays[browse.removePrefix("VL")] ?: 0L,
+                                )
+                            } ?: 0L
+                        maxOf(byId, byBrowse)
+                    }.thenByDescending { it.lastUpdateTime ?: it.createdAt }
                         .thenBy { it.name.lowercase() },
                 )
         }
@@ -275,20 +319,25 @@ internal fun MetrofyHomeContent(
     val localPlaylistItems =
         remember(localPlaylists, localPlaylistCounts, localPlaylistPreviews) {
             localPlaylists.map { entity ->
-                val count = localPlaylistCounts[entity.id] ?: entity.remoteSongCount ?: 0
+                val count =
+                    if (entity.isLocal || entity.browseId == null) {
+                        localPlaylistCounts[entity.id] ?: entity.remoteSongCount ?: 0
+                    } else {
+                        entity.remoteSongCount ?: localPlaylistCounts[entity.id] ?: 0
+                    }
                 val previews = localPlaylistPreviews[entity.id].orEmpty()
                 val cover =
                     entity.customThumbnailUrl?.takeIf(String::isNotBlank)
                         ?: entity.thumbnailUrl?.takeIf(String::isNotBlank)
                         ?: previews.firstOrNull()
                 PlaylistItem(
-                    id = entity.id,
+                    id = entity.browseId ?: entity.id,
                     title = entity.name,
                     thumbnail = cover,
                     songCount = count.toString(),
                     isEditable = entity.isEditable,
                     description = entity.description,
-                    isLocal = true,
+                    isLocal = entity.isLocal || entity.browseId == null,
                     artworkThumbnails = previews,
                     customThumbnail = entity.customThumbnailUrl,
                 )
@@ -321,8 +370,83 @@ internal fun MetrofyHomeContent(
                 .take(14)
         }
 
+    val recentHistoryAlbumItems =
+        remember(roomHistoryEvents, savedAlbumItems) {
+            val savedById = savedAlbumItems.associateBy { it.id }
+            val seen = mutableSetOf<String>()
+            roomHistoryEvents
+                .asSequence()
+                .filter { it.songs.isNotEmpty() }
+                .mapNotNull { event ->
+                    val song = event.song
+                    val songEntity = song.song
+                    val albumId = songEntity.albumId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    if (!seen.add(albumId)) return@mapNotNull null
+                    savedById[albumId] ?: run {
+                        val songItem = song.toSongItem()
+                        val albumTitle =
+                            songEntity.albumName?.takeIf(String::isNotBlank)
+                                ?: songItem.album?.name?.takeIf(String::isNotBlank)
+                                ?: return@mapNotNull null
+                        AlbumItem(
+                            id = albumId,
+                            title = albumTitle,
+                            thumbnail = songItem.thumbnail,
+                            artists = songItem.artists,
+                            year = songItem.year?.toString(),
+                        )
+                    }
+                }.take(14)
+                .toList()
+        }
+
+    val recentHistoryPlaylistItems =
+        remember(roomHistoryEvents, allRoomPlaylists, localPlaylistItems) {
+            val existingById = localPlaylistItems.associateBy { it.id }
+            val entitiesById = mutableMapOf<String, PlaylistEntity>()
+            allRoomPlaylists.forEach { entity ->
+                if (entity.id in HOME_EXCLUDED_PLAYLIST_IDS) return@forEach
+                entitiesById[entity.id] = entity
+                entity.browseId?.let { browse ->
+                    entitiesById.putIfAbsent(browse, entity)
+                    entitiesById.putIfAbsent(browse.removePrefix("VL"), entity)
+                }
+            }
+            val seen = mutableSetOf<String>()
+            roomHistoryEvents
+                .asSequence()
+                .mapNotNull { it.event.playlistId?.takeIf(String::isNotBlank) }
+                .mapNotNull { playlistId ->
+                    val entity =
+                        entitiesById[playlistId]
+                            ?: entitiesById[playlistId.removePrefix("VL")]
+                            ?: return@mapNotNull null
+                    val itemId = entity.browseId ?: entity.id
+                    if (itemId in HOME_EXCLUDED_PLAYLIST_IDS || !seen.add(itemId)) return@mapNotNull null
+                    existingById[itemId] ?: PlaylistItem(
+                        id = itemId,
+                        title = entity.name,
+                        thumbnail =
+                            entity.customThumbnailUrl?.takeIf(String::isNotBlank)
+                                ?: entity.thumbnailUrl?.takeIf(String::isNotBlank),
+                        songCount = entity.remoteSongCount?.toString(),
+                        isEditable = entity.isEditable,
+                        description = entity.description,
+                        isLocal = entity.isLocal || entity.browseId == null,
+                        customThumbnail = entity.customThumbnailUrl,
+                    )
+                }.take(14)
+                .toList()
+        }
+
     val favoriteArtists =
-        remember(roomBookmarkedArtists, roomLibraryArtists, savedPlaylistArtists, likedSongsFromState) {
+        remember(
+            roomBookmarkedArtists,
+            roomLibraryArtists,
+            savedPlaylistArtists,
+            likedSongsFromState,
+            roomHistoryEvents,
+        ) {
             val result = linkedMapOf<String, ArtistItem>()
             val songFallbackThumb = mutableMapOf<String, String>()
             val derivedCounts = mutableMapOf<String, Int>()
@@ -399,7 +523,28 @@ internal fun MetrofyHomeContent(
                         }
                     }
                 }
-            result.values.take(14)
+            val recentHistoryArtists = linkedMapOf<String, ArtistItem>()
+            roomHistoryEvents.forEach { history ->
+                if (history.songs.isEmpty()) return@forEach
+                val song = history.song.toSongItem()
+                val songThumb = song.thumbnail?.takeIf(String::isNotBlank)
+                song.artists.forEach { artist ->
+                    val artistId =
+                        artist.id?.takeIf { it.isNotBlank() && !it.startsWith("LH:") && !it.startsWith("LA") }
+                    if (artistId != null && artistId !in recentHistoryArtists) {
+                        recentHistoryArtists[artistId] =
+                            result[artistId] ?: ArtistItem(
+                                id = artistId,
+                                title = artist.name,
+                                thumbnail = artist.thumbnail?.takeIf(String::isNotBlank) ?: songThumb,
+                            )
+                    }
+                }
+            }
+            val prioritized = linkedMapOf<String, ArtistItem>()
+            recentHistoryArtists.entries.take(8).forEach { (id, artist) -> prioritized[id] = artist }
+            result.forEach { (id, artist) -> prioritized.putIfAbsent(id, artist) }
+            prioritized.values.take(14)
         }
 
     val recentHistorySongs =
@@ -414,9 +559,10 @@ internal fun MetrofyHomeContent(
         }
 
     val hasUserLibrary = localPlaylists.isNotEmpty() || likedSongsCount >= 4
+    val latestHistoryEventId = roomHistoryEvents.firstOrNull()?.event?.id
 
     var lastLoadedSignature by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    LaunchedEffect(database, localPlaylists.size, likedSongsCount) {
+    LaunchedEffect(database, localPlaylists.size, likedSongsCount, latestHistoryEventId) {
         val currentDatabase = database ?: return@LaunchedEffect
         val signature = localPlaylists.size to likedSongsCount
         val libraryChangedAfterInitialLoad = lastLoadedSignature != null && lastLoadedSignature != signature
@@ -471,48 +617,46 @@ internal fun MetrofyHomeContent(
     val personalizedQuickItems =
         remember(
             likedSongsPlaylistItem,
+            likedSongsCount,
             localPlaylistItems,
             savedAlbumItems,
+            recentHistoryAlbumItems,
+            recentHistoryPlaylistItems,
             favoriteArtists,
             recentHistorySongs,
             filter,
+            playlistLastPlays,
+            albumLastPlays,
         ) {
             val tail: List<YTItem> =
                 when (filter) {
                     MetrofyHomeFilter.PLAYLISTS -> {
-                        localPlaylistItems
+                        (localPlaylistItems + recentHistoryPlaylistItems).distinctBy { it.id }
                     }
 
                     MetrofyHomeFilter.MUSIC -> {
-                        (savedAlbumItems + localPlaylistItems + recentHistorySongs).distinctBy { it.id }
+                        (
+                            recentHistoryAlbumItems + savedAlbumItems + recentHistoryPlaylistItems +
+                                localPlaylistItems + recentHistorySongs
+                        ).distinctBy { it.id }
                     }
 
                     MetrofyHomeFilter.ALL -> {
-                        (localPlaylistItems + savedAlbumItems + favoriteArtists + recentHistorySongs).distinctBy { it.id }
+                        (
+                            localPlaylistItems + recentHistoryPlaylistItems + recentHistoryAlbumItems +
+                                savedAlbumItems + favoriteArtists + recentHistorySongs
+                        ).distinctBy { it.id }
                     }
                 }
-            (listOf<YTItem>(likedSongsPlaylistItem) + tail).distinctBy { it.id }.take(8)
-        }
-
-    val jumpBackInItems =
-        remember(localPlaylistItems, savedAlbumItems, recentHistorySongs, filter) {
-            val remainingPlaylists = localPlaylistItems.drop(7)
-            when (filter) {
-                MetrofyHomeFilter.PLAYLISTS -> {
-                    remainingPlaylists.ifEmpty { localPlaylistItems }.take(16)
+            val liked = if (likedSongsCount > 0) listOf<YTItem>(likedSongsPlaylistItem) else emptyList()
+            val candidates = (liked + tail).distinctBy { it.id }
+            val ordered =
+                if (candidates.any { lastPlayedMs(it) > 0L }) {
+                    candidates.sortedByDescending { lastPlayedMs(it) }
+                } else {
+                    candidates
                 }
-
-                MetrofyHomeFilter.MUSIC -> {
-                    (savedAlbumItems + remainingPlaylists + recentHistorySongs).distinctBy { it.id }.take(16)
-                }
-
-                MetrofyHomeFilter.ALL -> {
-                    (remainingPlaylists + savedAlbumItems)
-                        .ifEmpty { localPlaylistItems }
-                        .distinctBy { it.id }
-                        .take(16)
-                }
-            }
+            ordered.take(8)
         }
 
     val fallbackQuickItems =
@@ -532,6 +676,49 @@ internal fun MetrofyHomeContent(
         }
 
     val quickItems = if (hasUserLibrary) personalizedQuickItems else fallbackQuickItems
+
+    val jumpBackInItems =
+        remember(
+            personalizedQuickItems,
+            localPlaylistItems,
+            recentHistoryPlaylistItems,
+            savedAlbumItems,
+            recentHistoryAlbumItems,
+            recentHistorySongs,
+            filter,
+            playlistLastPlays,
+            albumLastPlays,
+        ) {
+            val quickIds = personalizedQuickItems.mapTo(mutableSetOf()) { it.id }
+            val pool: List<YTItem> =
+                when (filter) {
+                    MetrofyHomeFilter.PLAYLISTS -> {
+                        (localPlaylistItems + recentHistoryPlaylistItems).distinctBy { it.id }
+                    }
+
+                    MetrofyHomeFilter.MUSIC -> {
+                        (
+                            savedAlbumItems + recentHistoryAlbumItems + localPlaylistItems +
+                                recentHistoryPlaylistItems + recentHistorySongs
+                        ).distinctBy { it.id }
+                    }
+
+                    MetrofyHomeFilter.ALL -> {
+                        (
+                            localPlaylistItems + recentHistoryPlaylistItems + savedAlbumItems +
+                                recentHistoryAlbumItems
+                        ).distinctBy { it.id }
+                    }
+                }
+            val remaining = pool.filterNot { it.id in quickIds }
+            val ordered =
+                if (remaining.any { lastPlayedMs(it) > 0L }) {
+                    remaining.sortedByDescending { lastPlayedMs(it) }
+                } else {
+                    remaining
+                }
+            ordered.take(16)
+        }
 
     val playlists =
         remember(uiState.communityPlaylist, uiState.recapPlaylists, uiState.sections, uiState.data) {
@@ -613,6 +800,10 @@ internal fun MetrofyHomeContent(
                     Spacer(Modifier.width(16.dp))
                 }
             }
+        }
+
+        updateBanner?.let { banner ->
+            item(key = "home_update_banner") { banner() }
         }
 
         if (showLoading) {

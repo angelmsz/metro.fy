@@ -6,6 +6,7 @@ import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playback.ListeningHistoryClock
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.state.RecentCollectionPlaybackTracker
 import com.metrolist.shared.utils.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -149,12 +150,14 @@ internal class AndroidListeningHistory(
         song: SongItem?,
         playTime: Long,
     ) {
-        if (song != null && enabled && !Settings.shared.pauseListenHistory && playTime >= Settings.shared.historyDuration * 1000L) {
+        if (song != null && enabled && !Settings.shared.pauseListenHistory &&
+            playTime > 0L && playTime >= Settings.shared.historyDuration * 1000L
+        ) {
             val previousWrite = pendingWrite
             pendingWrite =
                 writerScope.launch {
                     previousWrite?.join()
-                    recordLocalPlayIfQualified(song, playTime)
+                    if (enabled && !Settings.shared.pauseListenHistory) recordLocalPlayIfQualified(song, playTime)
                 }
         }
     }
@@ -177,6 +180,7 @@ internal class AndroidListeningHistory(
             withContext(Dispatchers.IO) {
                 recordPlay(song, playTimeMs)
             }
+            RecentCollectionPlaybackTracker.recordPlayback(song)
             Logger.i(REPORTING_TAG, "local-history outcome=success")
         } catch (error: CancellationException) {
             throw error

@@ -49,6 +49,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +57,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,11 +87,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.action_download
+import com.metrolist.shared.generated.resources.action_like
+import com.metrolist.shared.generated.resources.add_to_playlist
+import com.metrolist.shared.generated.resources.cancel
+import com.metrolist.shared.generated.resources.delete
+import com.metrolist.shared.generated.resources.deselect_all
 import com.metrolist.shared.generated.resources.hours
 import com.metrolist.shared.generated.resources.lock_queue
 import com.metrolist.shared.generated.resources.minutes
 import com.metrolist.shared.generated.resources.more_actions
 import com.metrolist.shared.generated.resources.more_options
+import com.metrolist.shared.generated.resources.n_selected
 import com.metrolist.shared.generated.resources.now_playing
 import com.metrolist.shared.generated.resources.pause
 import com.metrolist.shared.generated.resources.play
@@ -102,7 +111,14 @@ import com.metrolist.shared.generated.resources.repeat
 import com.metrolist.shared.generated.resources.repeat_mode_all
 import com.metrolist.shared.generated.resources.repeat_mode_off
 import com.metrolist.shared.generated.resources.repeat_mode_one
+import com.metrolist.shared.generated.resources.select_all
 import com.metrolist.shared.generated.resources.shuffle
+import com.metrolist.shared.generated.resources.shuffle_mode_less_repeat
+import com.metrolist.shared.generated.resources.shuffle_mode_off
+import com.metrolist.shared.generated.resources.shuffle_mode_smart
+import com.metrolist.shared.generated.resources.shuffle_mode_standard
+import com.metrolist.shared.generated.resources.shuffle_mode_title
+import com.metrolist.shared.generated.resources.shuffle_reshuffle
 import com.metrolist.shared.generated.resources.sleep_timer
 import com.metrolist.shared.generated.resources.sleep_timer_cancel
 import com.metrolist.shared.generated.resources.sleep_timer_end_of_playlist
@@ -113,6 +129,8 @@ import com.metrolist.shared.generated.resources.unlock_queue
 import com.metrolist.shared.generated.resources.up_next
 import com.metrolist.shared.model.RadioQueueChip
 import com.metrolist.shared.playback.LocalPlayerSession
+import com.metrolist.shared.playback.ShuffleMode
+import com.metrolist.shared.playback.ShuffleModeControls
 import com.metrolist.shared.playback.SleepTimerState
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.ChipShelf
@@ -125,6 +143,7 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.cursorContextMenu
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
+import com.metrolist.shared.ui.player.ManualQueueBadge
 import com.metrolist.shared.ui.player.QueueEvent
 import com.metrolist.shared.ui.player.QueueScreenState
 import com.metrolist.shared.ui.player.QueueTrack
@@ -164,12 +183,17 @@ fun MetrofyQueueSheet(
 ) {
     val hapticManager = rememberMetrolistHaptics()
     val playerSession = LocalPlayerSession.current
+    val shuffleControls = playerSession as? ShuffleModeControls
+    val shuffleMode = shuffleControls?.shuffleMode?.collectWhilePlayerActive()?.value
     val sleepTimerState by playerSession?.sleepTimerState?.collectWhilePlayerActive()
         ?: remember { mutableStateOf(SleepTimerState()) }
     var showSleepTimer by remember { mutableStateOf(false) }
     var showQueueOptions by remember { mutableStateOf(false) }
+    var showShuffleModes by remember(canControlPlayback, shuffleMode != null) { mutableStateOf(false) }
     var isQueueLocked by remember { mutableStateOf(Settings.shared.isQueueLocked) }
     val isUnlocked = !isQueueLocked
+    val hasSelection = state.selectedEntryKeys.isNotEmpty()
+    val canSelect = isUnlocked && canControlPlayback
     val externalSleepTimer = onShowSleepTimer != null
     var announceRepeatChange by remember { mutableStateOf(false) }
 
@@ -183,6 +207,8 @@ fun MetrofyQueueSheet(
             val currentIndex = state.tracks.indexOfFirst { it.entryKey == state.currentEntryKey }
             if (currentIndex >= 0) state.tracks.drop(currentIndex + 1) else state.tracks
         }
+    val selectableKeys = remember(upcomingTracks) { upcomingTracks.filter { it.canRemove }.map(QueueTrack::entryKey) }
+    val allSelected = selectableKeys.isNotEmpty() && selectableKeys.all { it in state.selectedEntryKeys }
     val allTracks = remember(state.tracks, state.suggestedTracks) { state.tracks + state.suggestedTracks }
     val canReorder = isUnlocked && canControlPlayback && reorderEnabled
     val navigationBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -202,6 +228,14 @@ fun MetrofyQueueSheet(
         listState.scrollToItem(0)
     }
 
+    LaunchedEffect(Settings.shared.isQueueLocked) {
+        isQueueLocked = Settings.shared.isQueueLocked
+    }
+
+    LaunchedEffect(canSelect) {
+        if (!canSelect && hasSelection) onEvent(QueueEvent.ClearSelection)
+    }
+
     LaunchedEffect(state.repeatMode) {
         if (announceRepeatChange) {
             announceRepeatChange = false
@@ -210,10 +244,12 @@ fun MetrofyQueueSheet(
     }
 
     NavigationBackHandler(
-        enabled = backHandlerEnabled && (showQueueOptions || timerOpen || handleDismissalBack),
+        enabled = backHandlerEnabled && (showQueueOptions || showShuffleModes || timerOpen || hasSelection || handleDismissalBack),
     ) {
         when {
             showQueueOptions -> showQueueOptions = false
+            showShuffleModes -> showShuffleModes = false
+            hasSelection -> onEvent(QueueEvent.ClearSelection)
             timerOpen -> showSleepTimer = false
             else -> onDismiss()
         }
@@ -276,7 +312,16 @@ fun MetrofyQueueSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(Res.string.queue),
+                                text =
+                                    if (hasSelection) {
+                                        pluralStringResource(
+                                            Res.plurals.n_selected,
+                                            state.selectedEntryKeys.size,
+                                            state.selectedEntryKeys.size,
+                                        )
+                                    } else {
+                                        stringResource(Res.string.queue)
+                                    },
                                 color = MetrofyColors.TextPrimary,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
@@ -285,7 +330,7 @@ fun MetrofyQueueSheet(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             val originName = state.playlist?.name?.takeIf { it.isNotBlank() }
-                            if (originName != null) {
+                            if (!hasSelection && originName != null) {
                                 Text(
                                     text = listOf(stringResource(Res.string.now_playing), originName).joinToString(" "),
                                     color = MetrofyColors.TextSecondary,
@@ -296,13 +341,78 @@ fun MetrofyQueueSheet(
                                 )
                             }
                         }
-                        MetrofyIconButton(
-                            icon = MetrolistIcons.Outlined.Tune,
-                            contentDescription = stringResource(Res.string.more_actions),
-                            onClick = { showQueueOptions = true },
-                            tint = MetrofyColors.TextSecondary,
-                            iconSize = 22.dp,
-                        )
+                        if (hasSelection) {
+                            TextButton(
+                                onClick = { onEvent(if (allSelected) QueueEvent.ClearSelection else QueueEvent.SelectAll) },
+                                enabled = canControlPlayback && selectableKeys.isNotEmpty(),
+                            ) {
+                                Text(
+                                    text = stringResource(if (allSelected) Res.string.deselect_all else Res.string.select_all),
+                                    color = MetrofyColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                            MetrofyIconButton(
+                                icon = MetrofyIcons.Close,
+                                contentDescription = stringResource(Res.string.cancel),
+                                onClick = { onEvent(QueueEvent.ClearSelection) },
+                                tint = MetrofyColors.TextPrimary,
+                                iconSize = 22.dp,
+                            )
+                        } else {
+                            MetrofyIconButton(
+                                icon = MetrolistIcons.Outlined.Tune,
+                                contentDescription = stringResource(Res.string.more_actions),
+                                onClick = { showQueueOptions = true },
+                                tint = MetrofyColors.TextSecondary,
+                                iconSize = 22.dp,
+                            )
+                        }
+                    }
+
+                    if (hasSelection) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            val firstSelected =
+                                state.tracks.firstOrNull { it.entryKey in state.selectedEntryKeys }
+                            MetrofyIconButton(
+                                icon = MetrolistIcons.Rounded.PlayArrow,
+                                contentDescription = stringResource(Res.string.play),
+                                onClick = { firstSelected?.let { onEvent(QueueEvent.PlayTrack(it.entryKey)) } },
+                                enabled = canControlPlayback && firstSelected != null,
+                                iconSize = 24.dp,
+                            )
+                            MetrofyIconButton(
+                                icon = MetrolistIcons.AutoMirrored.Outlined.PlaylistAdd,
+                                contentDescription = stringResource(Res.string.add_to_playlist),
+                                onClick = { onEvent(QueueEvent.AddSelectedToPlaylist) },
+                                iconSize = 24.dp,
+                            )
+                            MetrofyIconButton(
+                                icon = MetrolistIcons.Outlined.Download,
+                                contentDescription = stringResource(Res.string.action_download),
+                                onClick = { onEvent(QueueEvent.DownloadSelected) },
+                                iconSize = 24.dp,
+                            )
+                            MetrofyIconButton(
+                                icon = MetrolistIcons.Rounded.FavoriteBorder,
+                                contentDescription = stringResource(Res.string.action_like),
+                                onClick = { onEvent(QueueEvent.LikeSelected) },
+                                iconSize = 24.dp,
+                            )
+                            MetrofyIconButton(
+                                icon = MetrolistIcons.Outlined.Delete,
+                                contentDescription = stringResource(Res.string.delete),
+                                onClick = { onEvent(QueueEvent.DeleteSelected) },
+                                enabled = canControlPlayback && state.tracks.any { it.canRemove && it.entryKey in state.selectedEntryKeys },
+                                iconSize = 24.dp,
+                            )
+                        }
                     }
 
                     if (state.chips.isNotEmpty()) {
@@ -354,18 +464,22 @@ fun MetrofyQueueSheet(
                         }
                     }
 
+                    val currentAllTracks by rememberUpdatedState(allTracks)
+                    val currentTracks by rememberUpdatedState(state.tracks)
+                    val currentIsUnlocked by rememberUpdatedState(isUnlocked)
+                    val currentOnEvent by rememberUpdatedState(onEvent)
                     val reorderableState =
                         rememberReorderableLazyListState(listState) { from, to ->
-                            val fromTrack = allTracks.firstOrNull { it.uniqueKey == from.key }
-                            val toTrack = state.tracks.firstOrNull { it.uniqueKey == to.key }
-                            if (isUnlocked && fromTrack != null && toTrack != null) {
+                            val fromTrack = currentAllTracks.firstOrNull { it.uniqueKey == from.key }
+                            val toTrack = currentTracks.firstOrNull { it.uniqueKey == to.key }
+                            if (currentIsUnlocked && fromTrack != null && toTrack != null) {
                                 // Keep the viewport at its current index and offset while row keys move.
                                 listState.requestScrollToItem(
                                     listState.firstVisibleItemIndex,
                                     listState.firstVisibleItemScrollOffset,
                                 )
                                 hapticManager.perform(HapticEvent.DRAG_SNAP)
-                                onEvent(QueueEvent.ReorderTrack(fromTrack.entryKey, toTrack.entryKey))
+                                currentOnEvent(QueueEvent.ReorderTrack(fromTrack.entryKey, toTrack.entryKey))
                             }
                         }
                     val isDragging = reorderableState.isAnyItemDragging
@@ -427,10 +541,21 @@ fun MetrofyQueueSheet(
                                         MetrofyQueueTrackRow(
                                             track = track,
                                             canControlPlayback = canControlPlayback,
-                                            showDragHandle = isUnlocked && track.canRemove && canControlPlayback,
+                                            showDragHandle = canReorder && track.canRemove,
                                             dragHandleModifier = dragModifier,
                                             onClick = { onEvent(QueueEvent.PlayTrack(track.entryKey)) },
                                             onOpenMenu = { onEvent(QueueEvent.OpenTrackMenu(track.entryKey)) },
+                                            selectionEnabled = canSelect && track.canRemove,
+                                            isSelected = track.entryKey in state.selectedEntryKeys,
+                                            onToggleSelection = {
+                                                onEvent(
+                                                    if (track.entryKey in state.selectedEntryKeys) {
+                                                        QueueEvent.DeselectTrack(track.entryKey)
+                                                    } else {
+                                                        QueueEvent.SelectTrack(track.entryKey)
+                                                    },
+                                                )
+                                            },
                                             isDragging = itemDragging,
                                             swipeEnabled = swipeUnlocked,
                                             allowSwipeRight = canSwipeNext,
@@ -487,8 +612,10 @@ fun MetrofyQueueSheet(
                         repeatMode = state.repeatMode,
                         sleepTimerState = sleepTimerState,
                         canControlPlayback = canControlPlayback,
+                        canReshuffle = isUnlocked && upcomingTracks.count { !it.isSmartShuffle } > 1,
                         timerEnabled = playerSession != null || externalSleepTimer,
                         onToggleShuffle = { onEvent(QueueEvent.ToggleShuffle) },
+                        onReshuffle = if (shuffleMode != null) shuffleControls::reshuffleQueue else null,
                         onCycleRepeat = {
                             announceRepeatChange = true
                             onEvent(QueueEvent.CycleRepeat)
@@ -509,6 +636,7 @@ fun MetrofyQueueSheet(
                 MetrofyQueueOptionsSheet(
                     repeatMode = state.repeatMode,
                     isShuffleOn = state.isShuffleOn,
+                    shuffleMode = shuffleMode,
                     isQueueLocked = isQueueLocked,
                     sleepTimerState = sleepTimerState,
                     canControlPlayback = canControlPlayback,
@@ -517,10 +645,15 @@ fun MetrofyQueueSheet(
                         onEvent(QueueEvent.CycleRepeat)
                     },
                     onToggleShuffle = { onEvent(QueueEvent.ToggleShuffle) },
+                    onOpenShuffleModes = {
+                        showQueueOptions = false
+                        showShuffleModes = true
+                    },
                     onToggleQueueLock = {
                         val nextLocked = !isQueueLocked
                         isQueueLocked = nextLocked
                         Settings.shared.isQueueLocked = nextLocked
+                        if (nextLocked) onEvent(QueueEvent.ClearSelection)
                     },
                     onShowSleepTimer = {
                         showQueueOptions = false
@@ -532,6 +665,14 @@ fun MetrofyQueueSheet(
                         }
                     },
                     onDismiss = { showQueueOptions = false },
+                )
+            }
+
+            if (showShuffleModes && canControlPlayback && shuffleMode != null) {
+                MetrofyShuffleModeSheet(
+                    selected = shuffleMode,
+                    onSelect = shuffleControls::setShuffleMode,
+                    onDismiss = { showShuffleModes = false },
                 )
             }
 
@@ -627,6 +768,8 @@ private fun MetrofyCurrentTrackRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                if (track.isAddedManually) ManualQueueBadge(MetrofyColors.Accent)
+                if (track.isSmartShuffle) SmartShuffleBadge()
                 if (track.isExplicit) MetrofyExplicitBadge()
                 Text(
                     text = track.artist,
@@ -660,6 +803,9 @@ private fun MetrofyQueueTrackRow(
     onClick: () -> Unit,
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionEnabled: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelection: () -> Unit = {},
     isDragging: Boolean = false,
     swipeEnabled: Boolean = false,
     allowSwipeRight: Boolean = false,
@@ -877,9 +1023,15 @@ private fun MetrofyQueueTrackRow(
                             onClick = { if (canControlPlayback) onClick() },
                             onLongClickLabel = stringResource(Res.string.more_options),
                             onLongClick = onOpenMenu,
-                        ).padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                        ).padding(start = if (selectionEnabled) 4.dp else 16.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (selectionEnabled) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onToggleSelection() },
+                    )
+                }
                 MetrofyArtwork(
                     url = track.thumbnailUrl,
                     modifier = Modifier.size(48.dp),
@@ -900,6 +1052,8 @@ private fun MetrofyQueueTrackRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        if (track.isAddedManually) ManualQueueBadge(MetrofyColors.Accent)
+                        if (track.isSmartShuffle) SmartShuffleBadge()
                         if (track.isExplicit) MetrofyExplicitBadge()
                         Text(
                             text = track.artist,
@@ -915,7 +1069,7 @@ private fun MetrofyQueueTrackRow(
                 Box(
                     modifier =
                         Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .semantics { contentDescription = moveDescription }
                             .then(dragHandleModifier),
                     contentAlignment = Alignment.Center,
@@ -923,8 +1077,8 @@ private fun MetrofyQueueTrackRow(
                     Icon(
                         imageVector = MetrolistIcons.Outlined.DragHandle,
                         contentDescription = null,
-                        tint = MetrofyColors.TextSecondary,
-                        modifier = Modifier.size(22.dp),
+                        tint = if (isDragging) MetrofyColors.TextPrimary else MetrofyColors.TextSecondary.copy(alpha = 0.9f),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             } else {
@@ -1024,13 +1178,25 @@ private fun queueResistedSwipeOffset(
 }
 
 @Composable
+private fun SmartShuffleBadge() {
+    Icon(
+        imageVector = MetrolistIcons.Outlined.AutoAwesome,
+        contentDescription = stringResource(Res.string.shuffle_mode_smart),
+        tint = MetrofyColors.Accent,
+        modifier = Modifier.size(15.dp),
+    )
+}
+
+@Composable
 private fun MetrofyQueueFooter(
     isShuffleOn: Boolean,
     repeatMode: Int,
     sleepTimerState: SleepTimerState,
     canControlPlayback: Boolean,
+    canReshuffle: Boolean,
     timerEnabled: Boolean,
     onToggleShuffle: () -> Unit,
+    onReshuffle: (() -> Unit)?,
     onCycleRepeat: () -> Unit,
     onShowSleepTimer: () -> Unit,
 ) {
@@ -1056,6 +1222,20 @@ private fun MetrofyQueueFooter(
             },
             modifier = Modifier.weight(1f),
         )
+        if (onReshuffle != null) {
+            MetrofyQueueFooterButton(
+                icon = MetrofyIcons.Shuffle,
+                label = stringResource(Res.string.shuffle_reshuffle),
+                contentDescription = stringResource(Res.string.shuffle_reshuffle),
+                active = false,
+                enabled = canControlPlayback && canReshuffle,
+                onClick = {
+                    hapticManager.perform(HapticEvent.CONFIRM)
+                    onReshuffle()
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
         MetrofyQueueFooterButton(
             icon = if (repeatMode == 1) MetrofyIcons.RepeatOne else MetrofyIcons.Repeat,
             label =
@@ -1101,11 +1281,13 @@ private fun MetrofyQueueFooter(
 private fun MetrofyQueueOptionsSheet(
     repeatMode: Int,
     isShuffleOn: Boolean,
+    shuffleMode: ShuffleMode?,
     isQueueLocked: Boolean,
     sleepTimerState: SleepTimerState,
     canControlPlayback: Boolean,
     onCycleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
+    onOpenShuffleModes: () -> Unit,
     onToggleQueueLock: () -> Unit,
     onShowSleepTimer: () -> Unit,
     onDismiss: () -> Unit,
@@ -1176,6 +1358,28 @@ private fun MetrofyQueueOptionsSheet(
                         onCycleRepeat()
                     },
                 )
+                if (shuffleMode != null) {
+                    MetrofyQueueOptionRow(
+                        icon = MetrofyIcons.Shuffle,
+                        title = stringResource(Res.string.shuffle_mode_title),
+                        iconTint = if (isShuffleOn) MetrofyColors.Accent else MetrofyColors.TextPrimary,
+                        trailingText =
+                            stringResource(
+                                when (shuffleMode) {
+                                    ShuffleMode.SMART -> Res.string.shuffle_mode_smart
+                                    ShuffleMode.LESS_REPEAT -> Res.string.shuffle_mode_less_repeat
+                                    ShuffleMode.STANDARD -> Res.string.shuffle_mode_standard
+                                    ShuffleMode.OFF -> Res.string.shuffle_mode_off
+                                },
+                            ),
+                        trailingTextColor = if (isShuffleOn) MetrofyColors.Accent else MetrofyColors.TextSecondary,
+                        enabled = canControlPlayback,
+                        onClick = {
+                            hapticManager.perform(HapticEvent.PRESS)
+                            onOpenShuffleModes()
+                        },
+                    )
+                }
                 MetrofyQueueOptionRow(
                     icon = MetrofyIcons.Shuffle,
                     title = stringResource(Res.string.shuffle),

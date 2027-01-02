@@ -107,7 +107,6 @@ fun HistoryScreen(
                     startIndex = index,
                     queueTitle = historyTitle,
                     finite = true,
-                    shuffleModeEnabled = false,
                 )
             }
         },

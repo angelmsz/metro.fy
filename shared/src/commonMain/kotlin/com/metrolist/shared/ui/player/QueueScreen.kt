@@ -144,10 +144,12 @@ import com.metrolist.shared.generated.resources.saved_to_library
 import com.metrolist.shared.generated.resources.select_all
 import com.metrolist.shared.generated.resources.select_track_by_artist
 import com.metrolist.shared.generated.resources.shuffle
+import com.metrolist.shared.generated.resources.spotify_added_to_queue
 import com.metrolist.shared.generated.resources.suggested_tracks
 import com.metrolist.shared.generated.resources.undo
 import com.metrolist.shared.generated.resources.unlock_queue
 import com.metrolist.shared.generated.resources.up_next
+import com.metrolist.shared.generated.resources.you
 import com.metrolist.shared.model.RadioQueueChip
 import com.metrolist.shared.model.moveSelection
 import com.metrolist.shared.playback.LocalPlayerSession
@@ -171,6 +173,7 @@ import com.metrolist.shared.ui.components.rememberArtworkShapeRotation
 import com.metrolist.shared.ui.components.squareArtworkSlot
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
+import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.SongStatusIcons
 import com.metrolist.shared.ui.menu.ExpressiveSelectionMenu
@@ -286,6 +289,8 @@ data class QueueTrack(
     val isSaved: Boolean,
     val isDownloaded: Boolean = false,
     val isSuggested: Boolean = false,
+    val isSmartShuffle: Boolean = false,
+    val isAddedManually: Boolean = false,
     val canRemove: Boolean = true,
     val queueIndex: Int = -1,
     val entryKey: Long = -1L,
@@ -312,6 +317,8 @@ internal fun prepareQueueTracks(
             isSaved = item.isSaved,
             isDownloaded = item.id in downloadedSongIds,
             isSuggested = item.isSuggested,
+            isSmartShuffle = item.isSmartShuffle,
+            isAddedManually = item.isAddedManually,
             canRemove = entryKey >= 0,
             queueIndex = index,
             entryKey = entryKey,
@@ -320,6 +327,30 @@ internal fun prepareQueueTracks(
             checkAiLabel = item.checkAiLabel,
         )
     }
+
+@Composable
+internal fun ManualQueueBadge(tint: Color) {
+    Row(
+        modifier = Modifier.background(tint.copy(alpha = 0.13f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(
+            imageVector = MetrofyIcons.AddToQueue,
+            contentDescription = stringResource(Res.string.spotify_added_to_queue),
+            tint = tint,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = stringResource(Res.string.you),
+            color = tint,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
 
 internal fun QueueTrack.durationText(
     isActive: Boolean,
@@ -1576,6 +1607,10 @@ private fun TrackItem(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val aiLabeled = track.checkAiLabel && isAiLabeled(track.id)
+                    if (track.isAddedManually) {
+                        ManualQueueBadge(MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(5.dp))
+                    }
                     MetadataIcons(track = track, aiLabeled = aiLabeled)
                     if (
                         aiLabeled ||
@@ -1751,9 +1786,17 @@ fun QueueScreen(
             prepareQueueTracks(uiState.queueItems, uiState.queueEntryKeys, downloadedSongIds)
         }
 
+    val metrofyLayout = Settings.shared.spotifyUiEnabled
+    val selectableKeys =
+        remember(tracks, metrofyLayout, uiState.currentQueueIndex) {
+            tracks
+                .filter { it.canRemove && !it.isSuggested && (!metrofyLayout || it.queueIndex > uiState.currentQueueIndex) }
+                .mapTo(mutableSetOf(), QueueTrack::entryKey)
+        }
+    LaunchedEffect(selectableKeys) {
+        selectedEntryKeys = selectedEntryKeys.intersect(selectableKeys)
+    }
     LaunchedEffect(uiState.queueEntryKeys, tracks) {
-        selectedEntryKeys =
-            selectedEntryKeys.intersect(tracks.filter { !it.isSuggested && it.canRemove }.mapTo(mutableSetOf(), QueueTrack::entryKey))
         trackMenuEntryKey = trackMenuEntryKey?.takeIf { it in uiState.queueEntryKeys }
         reorderableTracks = reconcileReorderedTracks(reorderableTracks, tracks, pendingReorder != null)
         if (pendingReorder != null && reorderableTracks.map(QueueTrack::uniqueKey) == tracks.map(QueueTrack::uniqueKey)) {
@@ -1949,8 +1992,7 @@ fun QueueScreen(
                 }
 
                 QueueEvent.SelectAll -> {
-                    selectedEntryKeys =
-                        tracks.filter { !it.isSuggested && it.canRemove }.mapTo(mutableSetOf(), QueueTrack::entryKey)
+                    selectedEntryKeys = selectableKeys
                 }
 
                 QueueEvent.AddSelectedToPlaylist -> {
@@ -2013,7 +2055,7 @@ fun QueueScreen(
         handleDismissalBack = handleDismissalBack,
         reorderEnabled = !awaitingReorder,
         snackbarHostState = snackbarHostState,
-        metrofyLayout = Settings.shared.spotifyUiEnabled,
+        metrofyLayout = metrofyLayout,
         onShowSleepTimer = onShowSleepTimer,
     )
 

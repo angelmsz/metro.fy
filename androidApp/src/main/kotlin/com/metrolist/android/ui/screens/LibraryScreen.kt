@@ -18,6 +18,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,9 +28,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,6 +40,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuGroup
@@ -115,8 +119,11 @@ import com.metrolist.shared.generated.resources.hide_from_library
 import com.metrolist.shared.generated.resources.import_playlist
 import com.metrolist.shared.generated.resources.local_playlist
 import com.metrolist.shared.generated.resources.more_options
+import com.metrolist.shared.generated.resources.move_to_folder
+import com.metrolist.shared.generated.resources.move_to_root
 import com.metrolist.shared.generated.resources.new_playlist
 import com.metrolist.shared.generated.resources.playlist_name
+import com.metrolist.shared.generated.resources.remove_from_folder
 import com.metrolist.shared.generated.resources.remove_from_library
 import com.metrolist.shared.generated.resources.rename
 import com.metrolist.shared.generated.resources.rename_playlist
@@ -133,6 +140,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.playback.QUEUE_PLAYLIST_LIKED
 import com.metrolist.shared.playback.fromPlaylist
+import com.metrolist.shared.playlist.PlaylistFolderStore
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.HiddenLibraryItem
 import com.metrolist.shared.settings.HiddenLibraryItems
@@ -155,6 +163,7 @@ import com.metrolist.shared.ui.components.RefreshIndicator
 import com.metrolist.shared.ui.components.ScrollingAddButton
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.components.rememberScrollingFabState
+import com.metrolist.shared.ui.icons.MetrofyIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.menu.MediaMenuModel
 import com.metrolist.shared.ui.menu.MediaMenuSheetContent
@@ -290,6 +299,8 @@ fun LibraryScreen(
     var isSearchOpen by remember { mutableStateOf(false) }
     val hiddenItemVersion by HiddenLibraryItems.version.collectAsStateWithLifecycle()
     var menuItem by remember { mutableStateOf<Pair<HiddenLibraryItem, YTItem?>?>(null) }
+    var folderPickerItem by remember { mutableStateOf<PlaylistItem?>(null) }
+    val folderState by PlaylistFolderStore.state.collectAsState()
     var showCreateDialog by remember { mutableStateOf(false) }
     val createName = remember { TextFieldState() }
     var remoteCreationAvailable by remember { mutableStateOf(false) }
@@ -759,6 +770,31 @@ fun LibraryScreen(
                     onDelete = { deleteConfirmation.open(item) }.takeUnless { isHistoryPlaylist },
                     onHideFromLibrary = hideFromLibrary.takeUnless { isHistoryPlaylist },
                     onExport = { exportItem = item },
+                    additionalActions =
+                        buildList {
+                            if (folderState.folderOf(item.id) != null) {
+                                add(
+                                    PlayerMenuAction(
+                                        icon = MetrofyIcons.PlaylistNote,
+                                        title = stringResource(Res.string.remove_from_folder),
+                                        onClick = {
+                                            PlaylistFolderStore.removePlaylistFromFolder(item.id)
+                                            menuItem = null
+                                        },
+                                    ),
+                                )
+                            }
+                            add(
+                                PlayerMenuAction(
+                                    icon = MetrofyIcons.PlaylistNote,
+                                    title = stringResource(Res.string.move_to_folder),
+                                    onClick = {
+                                        folderPickerItem = item
+                                        menuItem = null
+                                    },
+                                ),
+                            )
+                        },
                     loadSongs = { loadSongs(item) },
                 )
             }
@@ -801,6 +837,48 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    folderPickerItem?.takeIf { rootActive }?.let { playlist ->
+        val currentFolderId = folderState.folderOf(playlist.id)
+        AlertDialog(
+            onDismissRequest = { folderPickerItem = null },
+            title = { Text(stringResource(Res.string.move_to_folder)) },
+            text = {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                ) {
+                    (
+                        listOf<Pair<String?, String>>(null to stringResource(Res.string.move_to_root)) +
+                            folderState.folders
+                                .sortedBy { folder -> folderState.pathNames(folder.id).joinToString("/").lowercase() }
+                                .map { folder -> folder.id to folderState.pathNames(folder.id).joinToString(" / ") }
+                    ).forEach { (folderId, label) ->
+                        val selected = currentFolderId == folderId
+                        Text(
+                            text = label,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        PlaylistFolderStore.movePlaylistToFolder(playlist.id, folderId)
+                                        folderPickerItem = null
+                                    }.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { folderPickerItem = null }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            },
+        )
     }
 
     exportItem?.takeIf { rootActive }?.let { item ->

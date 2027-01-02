@@ -61,6 +61,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.extensions.findActivity
+import com.metrolist.android.update.AppReleaseNotes
 import com.metrolist.android.update.AppUpdateManager
 import com.metrolist.android.update.AppUpdateState
 import com.metrolist.android.update.GitHubRelease
@@ -68,6 +69,7 @@ import com.metrolist.android.update.PrivilegedAccess
 import com.metrolist.android.update.UpdateFailure
 import com.metrolist.android.update.UpdateInstallMethod
 import com.metrolist.android.update.formatReleaseAge
+import com.metrolist.android.update.toAppReleaseNotes
 import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.action_download
@@ -191,7 +193,8 @@ fun UpdatesScreen(
     val releases by AppUpdateManager.releases.collectAsState()
     val scope = rememberCoroutineScope()
     val shareApkError = stringResource(Res.string.updates_share_apk_error)
-    var expandedRelease by remember { mutableStateOf<GitHubRelease?>(null) }
+    val installedReleaseNotes = remember { AppUpdateManager.installedReleaseNotes() }
+    var expandedRelease by remember { mutableStateOf<AppReleaseNotes?>(null) }
 
     var notificationsAllowed by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
     var installMethod by remember { mutableStateOf(AppUpdateManager.installMethod()) }
@@ -357,7 +360,7 @@ fun UpdatesScreen(
                 ),
         )
 
-        if (releases.isNotEmpty()) {
+        if (installedReleaseNotes != null || releases.isNotEmpty()) {
             val locale = LocalConfiguration.current.locales[0]
             val formatter = remember(locale) { RelativeDateTimeFormatter.getInstance(locale) }
             val dateFormatter = remember(locale) { DateTimeFormatter.ofPattern("dd/MM/yyyy", locale) }
@@ -367,10 +370,18 @@ fun UpdatesScreen(
                     value = Instant.now()
                 }
             }
-            SettingsSubScreenGroup(
-                title = stringResource(Res.string.updates_changelogs),
-                items =
-                    releases.map { release ->
+            val installedEntry =
+                installedReleaseNotes?.let { notes ->
+                    SettingsSubScreenItem(
+                        title = notes.version,
+                        description = stringResource(Res.string.updates_status_current, notes.version),
+                        onClick = { expandedRelease = notes },
+                    )
+                }
+            val historyItems =
+                releases
+                    .filterNot { release -> installedReleaseNotes?.version == release.version }
+                    .map { release ->
                         SettingsSubScreenItem(
                             title = release.version,
                             description =
@@ -385,15 +396,18 @@ fun UpdatesScreen(
                                     val age = formatReleaseAge(publishedAt, now, formatter)
                                     if (age == null) date else stringResource(Res.string.updates_release_date_age, date, age)
                                 },
-                            onClick = { expandedRelease = release },
+                            onClick = { expandedRelease = release.toAppReleaseNotes() },
                         )
-                    },
+                    }
+            SettingsSubScreenGroup(
+                title = stringResource(Res.string.updates_changelogs),
+                items = listOfNotNull(installedEntry) + historyItems,
             )
         }
     }
 
-    expandedRelease?.let { release ->
-        ReleaseNotesSheet(release = release, onDismiss = { expandedRelease = null })
+    expandedRelease?.let { notes ->
+        ReleaseNotesSheet(notes = notes, onDismiss = { expandedRelease = null })
     }
 }
 

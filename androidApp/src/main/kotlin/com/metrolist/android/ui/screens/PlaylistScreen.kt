@@ -76,6 +76,7 @@ import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.LocalPlaylistAdder
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.SongDownloadManager
+import com.metrolist.android.spotifyimport.SpotifyPlaylistSyncSheet
 import com.metrolist.android.ui.component.AdaptiveModalBottomSheet
 import com.metrolist.android.ui.component.SwipeGestureHandler
 import com.metrolist.android.ui.download.rememberCollectionDownloadController
@@ -127,6 +128,7 @@ import com.metrolist.shared.generated.resources.retry
 import com.metrolist.shared.generated.resources.save
 import com.metrolist.shared.generated.resources.share_playlist
 import com.metrolist.shared.generated.resources.spotify_edit_playlist_action
+import com.metrolist.shared.generated.resources.spotify_sync_playlist_action
 import com.metrolist.shared.generated.resources.suggestions
 import com.metrolist.shared.model.PlaylistPresentationOptions
 import com.metrolist.shared.model.PlaylistSongSort
@@ -266,6 +268,7 @@ fun PlaylistScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showSpotifyPlaylistEditor by remember { mutableStateOf(false) }
+    var showSpotifySyncSheet by remember(playlistId) { mutableStateOf(false) }
     val draftName = remember(playlistId) { TextFieldState() }
     val draftDescription = remember(playlistId) { TextFieldState() }
     var defaultName by remember(playlistId) { mutableStateOf("") }
@@ -858,6 +861,7 @@ fun PlaylistScreen(
             } else {
                 PlaylistContent(
                     selectionActive = selection.active,
+                    isTrackSelected = { selection.isSelected(occurrenceKey(it)) },
                     playlist = playlistInfo ?: preview,
                     loadingHeader =
                         if (playlistInfo == null && preview == null) {
@@ -1012,8 +1016,10 @@ fun PlaylistScreen(
                             { context.shareText(ShareUrls.playlist(info.id), sharePlaylistText) }
                         },
                     onAddSong = if (isEditablePlaylist) ({ showAddSongSheet = true }) else null,
+                    inlineOrderControls = spotifyUi,
                     orderControls = {
                         PlaylistOrderControls(
+                            compact = spotifyUi,
                             text = playlistOrderControlsText(),
                             sort = sortType,
                             sortDirection = sortDirection,
@@ -1040,7 +1046,7 @@ fun PlaylistScreen(
                                     Settings.shared.playlistEditLock = !enabled
                                 }
                             },
-                            modifier = Modifier.padding(vertical = 8.dp),
+                            modifier = if (spotifyUi) Modifier else Modifier.padding(vertical = 8.dp),
                         )
                     },
                     trackTrailingContent =
@@ -1190,6 +1196,15 @@ fun PlaylistScreen(
                                 )
                             }
                             spotifyPlaylistUri?.let {
+                                if (isLocalPlaylist && isEditablePlaylist) {
+                                    add(
+                                        PlayerMenuAction(
+                                            icon = MetrofyIcons.DownloadCircleOutline,
+                                            title = stringResource(Res.string.spotify_sync_playlist_action),
+                                            onClick = { showSpotifySyncSheet = true },
+                                        ),
+                                    )
+                                }
                                 add(
                                     PlayerMenuAction(
                                         icon = MetrofyIcons.EditPencil,
@@ -1459,6 +1474,15 @@ fun PlaylistScreen(
                 playlistName = playlistInfo?.title.orEmpty(),
                 spotifyPlaylistUri = spotifyUri,
                 onDismiss = { showSpotifyPlaylistEditor = false },
+            )
+        }
+        if (showSpotifySyncSheet && spotifyUri != null) {
+            SpotifyPlaylistSyncSheet(
+                playlistId = playlistId,
+                playlistName = playlistInfo?.title.orEmpty(),
+                spotifyPlaylistUri = spotifyUri,
+                database = database,
+                onDismiss = { showSpotifySyncSheet = false },
             )
         }
     }

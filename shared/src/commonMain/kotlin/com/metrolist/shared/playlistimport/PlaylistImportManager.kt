@@ -31,6 +31,16 @@ import com.metrolist.shared.model.artworkExplicitness
 import com.metrolist.shared.model.toEntity
 import com.metrolist.shared.playlist.PlaylistChanges
 import com.metrolist.shared.recommendations.MetrofyRecommendationEngine
+import com.metrolist.shared.spotifyimport.LocalPlaylistRow
+import com.metrolist.shared.spotifyimport.SpotifyPlaylistSyncBaselineStore
+import com.metrolist.shared.spotifyimport.SpotifyPlaylistSyncException
+import com.metrolist.shared.spotifyimport.SpotifySyncBaselineEntry
+import com.metrolist.shared.spotifyimport.SpotifySyncErrorKind
+import com.metrolist.shared.spotifyimport.SpotifySyncFinalRow
+import com.metrolist.shared.spotifyimport.SpotifySyncMatchAssignment
+import com.metrolist.shared.spotifyimport.SpotifySyncPlan
+import com.metrolist.shared.spotifyimport.isConcreteSpotifyImportSource
+import com.metrolist.shared.spotifyimport.isEligibleLocalSpotifySyncPlaylist
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.youtube.playback.PlaybackEventKind
 import com.metrolist.shared.youtube.playback.PlaybackEventLog
@@ -550,6 +560,246 @@ class PlaylistImportManager(
         }
         return result
     }
+
+    /**
+     * Applies a reviewed Spotify-to-local plan in one database transaction: playlist rows, positions,
+     * new songs and import matches either all change or none do. Spotify itself is never mutated.
+     */
+    suspend fun applySpotifyPlaylistSync(
+        playlist: PlaylistEntity,
+        plan: SpotifySyncPlan,
+        resolvedAdditions: Map<Int, SongItem>,
+    ): Result<Unit> =
+        try {
+            val importSourceId =
+                plan.importSourceId?.takeIf { it.isConcreteSpotifyImportSource() }
+                    ?: throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.NOT_LINKED)
+            if (plan.playlistId != playlist.id ||
+                !playlist.isEligibleLocalSpotifySyncPlaylist(plan.playlistId, importSourceId)
+            ) {
+                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.NOT_LINKED)
+            }
+            if (plan.additions.any { it.occurrenceIndex !in resolvedAdditions }) {
+                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.RESOLUTION_INCOMPLETE)
+            }
+            val additionsByOccurrence = plan.additions.associateBy { it.occurrenceIndex }
+            val sourceRows = plan.sourceRows
+            val sourceIds = sourceRows.mapTo(mutableSetOf()) { it.mappingId }
+            if (sourceRows.size != sourceIds.size || sourceIds != plan.sourceMappingIds) {
+                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+            }
+            val keptExistingIds = mutableSetOf<Int>()
+            val newOccurrences = mutableSetOf<Int>()
+            for (row in plan.finalRows) {
+                when (row) {
+                    is SpotifySyncFinalRow.Existing -> {
+                        if (!keptExistingIds.add(row.mappingId) || row.mappingId !in sourceIds) {
+                            throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+                        }
+                    }
+
+                    is SpotifySyncFinalRow.New -> {
+                        if (!newOccurrences.add(row.occurrenceIndex) ||
+                            row.occurrenceIndex !in additionsByOccurrence
+                        ) {
+                            throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+                        }
+                    }
+                }
+            }
+            if (newOccurrences != additionsByOccurrence.keys) {
+                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.RESOLUTION_INCOMPLETE)
+            }
+            val sourceById = sourceRows.associateBy { it.mappingId }
+            if (plan.finalRows
+                    .filterIsInstance<SpotifySyncFinalRow.Existing>()
+                    .any { row -> sourceById[row.mappingId]?.songId != row.songId }
+            ) {
+                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+            }
+            if (plan.additions
+                    .map { it.occurrenceIndex }
+                    .toSet()
+                    .size != plan.additions.size
+            ) {
+                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+            }
+            val removalIds = plan.removals.mapTo(mutableSetOf()) { it.mappingId }
+            if (plan.removals.size != removalIds.size ||
+                !removalIds.all { it in sourceIds } ||
+                plan.removals.any { removal -> sourceById[removal.mappingId]?.songId != removal.songId } ||
+                keptExistingIds.any { it in removalIds } ||
+                keptExistingIds + removalIds != sourceIds
+            ) {
+                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+            }
+            for (assignment in plan.matchAssignments) {
+                val valid =
+                    (assignment.existingMappingId != null && assignment.existingMappingId in keptExistingIds) ||
+                        (assignment.occurrenceIndex != null && assignment.occurrenceIndex in newOccurrences)
+                if (!valid || (assignment.existingMappingId != null && assignment.occurrenceIndex != null)) {
+                    throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+                }
+            }
+            val resolvedNewSongs = mutableMapOf<Int, String>()
+            val now = Clock.System.now().toLocalDateTime(TimeZone.UTC)
+            var baselineEntries: List<SpotifySyncBaselineEntry>? = null
+            database.useWriterConnection { connection ->
+                connection.immediateTransaction {
+                    val dao = database.dao()
+                    val current =
+                        dao.playlistEntityById(plan.playlistId)
+                            ?: throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.NOT_LINKED)
+                    if (!current.isEligibleLocalSpotifySyncPlaylist(plan.playlistId, importSourceId)) {
+                        throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.NOT_LINKED)
+                    }
+                    val currentMaps = dao.playlistSongMaps(plan.playlistId, Int.MIN_VALUE)
+                    val currentRows = currentMaps.map { LocalPlaylistRow(it.id, it.songId, it.position) }
+                    if (currentRows != sourceRows ||
+                        currentMaps.map { it.id } != plan.sourceMappingOrder
+                    ) {
+                        throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                    }
+                    val currentMatches =
+                        database
+                            .importTrackMatchDao()
+                            .importTrackMatches(plan.playlistId, ImportSourceType.SPOTIFY.name)
+                            .map { it.trackKey to it.songId }
+                            .toSet()
+                    if (currentMatches != plan.sourceMatches.map { it.trackKey to it.songId }.toSet()) {
+                        throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                    }
+                    if (SpotifyPlaylistSyncBaselineStore.get(plan.playlistId, importSourceId) != plan.sourceBaseline) {
+                        throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                    }
+                    val mapsById = currentMaps.associateBy(PlaylistSongMap::id)
+                    for (row in plan.finalRows) {
+                        if (row is SpotifySyncFinalRow.Existing) {
+                            val existing =
+                                mapsById[row.mappingId]
+                                    ?: throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                            if (existing.songId != row.songId) {
+                                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                            }
+                        }
+                    }
+                    if (!plan.hasChanges) {
+                        baselineEntries =
+                            plan.finalRows.mapNotNull { row ->
+                                val existing = row as? SpotifySyncFinalRow.Existing ?: return@mapNotNull null
+                                val ref = existing.occurrenceRef ?: return@mapNotNull null
+                                SpotifySyncBaselineEntry(ref.uri, ref.uid, ref.trackKey, existing.mappingId, existing.songId)
+                            }
+                        return@immediateTransaction
+                    }
+                    if (plan.removals.isNotEmpty()) {
+                        dao.deletePlaylistMappings(plan.playlistId, plan.removals.map { it.mappingId })
+                    }
+                    for (addition in plan.additions) {
+                        val song = resolvedAdditions.getValue(addition.occurrenceIndex)
+                        val existingSong = dao.getSongById(song.id)?.song
+                        if (existingSong == null) {
+                            dao.upsert(song.toEntity())
+                            storeMissingArtists(song)
+                        } else if (dao.songArtistMap(song.id).isEmpty()) {
+                            storeMissingArtists(song)
+                        }
+                        resolvedNewSongs[addition.occurrenceIndex] = song.id
+                    }
+                    plan.finalRows.forEachIndexed { index, row ->
+                        when (row) {
+                            is SpotifySyncFinalRow.Existing -> {
+                                dao.updateMappingPosition(plan.playlistId, row.mappingId, index)
+                            }
+
+                            is SpotifySyncFinalRow.New -> {
+                                val songId =
+                                    resolvedNewSongs[row.occurrenceIndex]
+                                        ?: throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.RESOLUTION_INCOMPLETE)
+                                dao.insert(
+                                    PlaylistSongMap(
+                                        playlistId = plan.playlistId,
+                                        songId = songId,
+                                        position = index,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    database.importTrackMatchDao().deleteMatchesForPlaylist(plan.playlistId, ImportSourceType.SPOTIFY.name)
+                    val matches =
+                        plan.matchAssignments
+                            .mapNotNull { assignment: SpotifySyncMatchAssignment ->
+                                val songId =
+                                    assignment.existingMappingId?.let { mapsById[it]?.songId }
+                                        ?: assignment.occurrenceIndex?.let { resolvedNewSongs[it] }
+                                        ?: throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+                                ImportTrackMatch(plan.playlistId, ImportSourceType.SPOTIFY.name, assignment.trackKey, songId)
+                            }.distinctBy(ImportTrackMatch::trackKey)
+                    if (matches.isNotEmpty()) database.importTrackMatchDao().upsert(matches)
+                    dao.updatePlaylistLastUpdated(plan.playlistId, now)
+                    val updatedMaps = dao.playlistSongMaps(plan.playlistId, Int.MIN_VALUE)
+                    if (updatedMaps.size != plan.finalRows.size) {
+                        throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                    }
+                    val existingRowsById = plan.finalRows.filterIsInstance<SpotifySyncFinalRow.Existing>().associateBy { it.mappingId }
+                    if (existingRowsById.size != plan.finalRows.count { it is SpotifySyncFinalRow.Existing }) {
+                        throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.AMBIGUOUS)
+                    }
+                    val newRowsByPosition =
+                        plan.finalRows
+                            .withIndex()
+                            .mapNotNull { (position, row) -> (row as? SpotifySyncFinalRow.New)?.let { position to it } }
+                            .toMap()
+                    val entries = ArrayList<SpotifySyncBaselineEntry>()
+                    updatedMaps.forEachIndexed { index, map ->
+                        val existingRow = existingRowsById[map.id]
+                        if (existingRow != null) {
+                            if (map.position != index || map.songId != existingRow.songId) {
+                                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                            }
+                            existingRow.occurrenceRef?.let { ref ->
+                                entries += SpotifySyncBaselineEntry(ref.uri, ref.uid, ref.trackKey, map.id, map.songId)
+                            }
+                        } else {
+                            val newRow =
+                                newRowsByPosition[index]
+                                    ?: throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                            val expectedSongId =
+                                resolvedNewSongs[newRow.occurrenceIndex]
+                                    ?: throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.RESOLUTION_INCOMPLETE)
+                            if (map.position != index || map.songId != expectedSongId) {
+                                throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                            }
+                            val ref = newRow.occurrenceRef
+                            entries += SpotifySyncBaselineEntry(ref.uri, ref.uid, ref.trackKey, map.id, map.songId)
+                        }
+                    }
+                    val expectedEntryCount = plan.finalRows.count { it.occurrenceRef != null }
+                    if (entries.size != expectedEntryCount) {
+                        throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.STALE_LOCAL)
+                    }
+                    baselineEntries = entries
+                }
+            }
+            val savedBaseline =
+                baselineEntries
+                    ?: throw SpotifyPlaylistSyncException(SpotifySyncErrorKind.GENERIC)
+            SpotifyPlaylistSyncBaselineStore.save(
+                playlistId = plan.playlistId,
+                importSourceId = importSourceId,
+                entries = savedBaseline,
+            )
+            if (plan.hasChanges) {
+                PlaylistChanges.notifyChanged(plan.playlistId)
+                MetrofyRecommendationEngine.default.invalidate()
+            }
+            Result.success(Unit)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
 
     suspend fun prepareFromInput(
         input: String,

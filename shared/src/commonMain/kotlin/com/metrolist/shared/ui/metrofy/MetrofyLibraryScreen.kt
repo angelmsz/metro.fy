@@ -31,24 +31,30 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,22 +74,34 @@ import com.metrolist.shared.generated.resources.album
 import com.metrolist.shared.generated.resources.albums
 import com.metrolist.shared.generated.resources.artist
 import com.metrolist.shared.generated.resources.artists
+import com.metrolist.shared.generated.resources.back
+import com.metrolist.shared.generated.resources.cancel
 import com.metrolist.shared.generated.resources.clear
 import com.metrolist.shared.generated.resources.create_playlist
+import com.metrolist.shared.generated.resources.delete
+import com.metrolist.shared.generated.resources.delete_folder_description
+import com.metrolist.shared.generated.resources.delete_folder_question
 import com.metrolist.shared.generated.resources.dismiss
 import com.metrolist.shared.generated.resources.filter_downloaded
 import com.metrolist.shared.generated.resources.filter_library
+import com.metrolist.shared.generated.resources.folder_empty
+import com.metrolist.shared.generated.resources.folder_name
+import com.metrolist.shared.generated.resources.folder_playlist_count
 import com.metrolist.shared.generated.resources.import_playlist
 import com.metrolist.shared.generated.resources.library_empty_import_description
 import com.metrolist.shared.generated.resources.library_load_failed
 import com.metrolist.shared.generated.resources.liked_songs
 import com.metrolist.shared.generated.resources.more_options
+import com.metrolist.shared.generated.resources.new_folder
 import com.metrolist.shared.generated.resources.onboarding_import_other_platforms
 import com.metrolist.shared.generated.resources.onboarding_import_spotify
 import com.metrolist.shared.generated.resources.onboarding_import_title
+import com.metrolist.shared.generated.resources.open_folder
 import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.playlists
 import com.metrolist.shared.generated.resources.profile
+import com.metrolist.shared.generated.resources.rename_folder
+import com.metrolist.shared.generated.resources.save
 import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.song_count
 import com.metrolist.shared.generated.resources.spotify_choose_playlists_supporting
@@ -91,10 +109,14 @@ import com.metrolist.shared.generated.resources.try_again
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.PlaylistItem
+import com.metrolist.shared.model.PlaylistSongSort
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.SortDirection
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.model.displayThumbnailUrl
+import com.metrolist.shared.playlist.PlaylistFolder
+import com.metrolist.shared.playlist.PlaylistFolderStore
+import com.metrolist.shared.settings.ArtistNameAliases
 import com.metrolist.shared.settings.HiddenLibraryItem
 import com.metrolist.shared.settings.LibraryContentSort
 import com.metrolist.shared.settings.LibraryFilterType
@@ -102,15 +124,21 @@ import com.metrolist.shared.settings.LibrarySorting
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.settings.displayTitle
+import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.ModalBottomSheet
 import com.metrolist.shared.ui.components.rememberModalSheetState
 import com.metrolist.shared.ui.icons.MetrofyIcons
+import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.screens.LibraryAutoPlaylist
 import com.metrolist.shared.ui.screens.LibraryContentText
 import com.metrolist.shared.ui.screens.LibraryFilter
 import com.metrolist.shared.ui.screens.LibrarySortType
 import com.metrolist.shared.ui.screens.defaultDirection
+import com.metrolist.shared.ui.screens.dispatchLibraryItemClick
+import com.metrolist.shared.ui.screens.mergeLastPlayMaps
+import com.metrolist.shared.ui.screens.sortLibraryItems
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -128,6 +156,8 @@ internal fun MetrofyLibraryContent(
     onFilterChange: (LibraryFilter?) -> Unit,
     onGridViewChange: (Boolean) -> Unit,
     onItemClick: (YTItem) -> Unit,
+    onPlaySongs: (List<SongItem>, Int) -> Unit,
+    manualOrder: String,
     onAutoPlaylistClick: (String) -> Unit,
     itemContainer: @Composable (HiddenLibraryItem, YTItem?, Boolean, () -> Unit, @Composable () -> Unit) -> Unit,
     bottomPadding: Dp,
@@ -152,6 +182,34 @@ internal fun MetrofyLibraryContent(
     var showCreateSheet by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
     var importCardDismissed by remember { mutableStateOf(Settings.shared.dismissedEmptyLibraryImportCard) }
+    val folderState by PlaylistFolderStore.state.collectAsState()
+    val supportsFolders = selectedFilter == null || selectedFilter == LibraryFilter.PLAYLISTS
+    var currentFolderId by rememberSaveable(supportsFolders) { mutableStateOf<String?>(null) }
+    var folderNameDialog by remember { mutableStateOf<FolderNameDialogState?>(null) }
+    var folderNameInput by remember { mutableStateOf("") }
+    var deleteFolderTarget by remember { mutableStateOf<PlaylistFolder?>(null) }
+    val currentFolder = folderState.folder(currentFolderId)
+    val childFolders =
+        remember(folderState, currentFolderId) {
+            if (currentFolderId == null || currentFolder != null) folderState.childFolders(currentFolderId) else emptyList()
+        }
+    LaunchedEffect(currentFolderId, folderState) {
+        if (currentFolderId != null && folderState.folder(currentFolderId) == null) {
+            currentFolderId = null
+        }
+    }
+    NavigationBackHandler(enabled = currentFolderId != null) {
+        currentFolderId = currentFolder?.parentId
+    }
+    val showFolders = searchQuery.isBlank() && supportsFolders
+    val folderCounts =
+        remember(items, folderState) {
+            items
+                .filterIsInstance<PlaylistItem>()
+                .mapNotNull { folderState.folderOf(it.id) }
+                .groupingBy { it }
+                .eachCount()
+        }
 
     val displayedItems =
         remember(
@@ -162,6 +220,9 @@ internal fun MetrofyLibraryContent(
             downloadedAlbums,
             searchQuery,
             contentMatchedSongs,
+            folderState,
+            currentFolderId,
+            showFolders,
         ) {
             val base =
                 when (selectedFilter) {
@@ -191,11 +252,25 @@ internal fun MetrofyLibraryContent(
                         items
                     }
                 }
+            val scoped =
+                when {
+                    currentFolderId != null -> {
+                        base.filter { item -> item is PlaylistItem && folderState.folderOf(item.id) == currentFolderId }
+                    }
+
+                    showFolders -> {
+                        base.filterNot { item -> item is PlaylistItem && folderState.folderOf(item.id) != null }
+                    }
+
+                    else -> {
+                        base
+                    }
+                }
             if (searchQuery.isBlank()) {
-                base
+                scoped
             } else {
                 val query = searchQuery.trim()
-                (base + contentMatchedSongs)
+                (scoped + contentMatchedSongs)
                     .distinctBy { it.id }
                     .filter {
                         it.displayTitle.contains(query, ignoreCase = true) ||
@@ -207,9 +282,58 @@ internal fun MetrofyLibraryContent(
     val sortingFilter = selectedFilter?.let { LibraryFilterType.valueOf(it.name) } ?: LibraryFilterType.ALL
     val sorting = Settings.shared.librarySorting(sortingFilter)
     val sortType = LibrarySortType.valueOf(sorting.sort.name)
+    val effectiveSortType =
+        sortType.takeIf { it.metrofySortAvailable(selectedFilter) } ?: LibrarySortType.RECENTLY_ADDED
+    val sortDirection = sorting.direction
     val availableSortTypes =
         remember(selectedFilter) {
             LibrarySortType.entries.filter { it.metrofySortAvailable(selectedFilter) }
+        }
+    val artistAliases =
+        if (effectiveSortType == LibrarySortType.NAME &&
+            (selectedFilter == null || selectedFilter == LibraryFilter.ARTISTS)
+        ) {
+            ArtistNameAliases.aliases
+        } else {
+            emptyMap()
+        }
+    val playbackValues =
+        when (effectiveSortType) {
+            LibrarySortType.RECENTLY_PLAYED -> {
+                val playlistLastPlays = SongMetadataState.playlistLastPlays().orEmpty()
+                val albumLastPlays = SongMetadataState.albumLastPlays().orEmpty()
+                mergeLastPlayMaps(playlistLastPlays, albumLastPlays).orEmpty()
+            }
+
+            LibrarySortType.MOST_PLAYED -> {
+                SongMetadataState.playbackValues(PlaylistSongSort.MOST_PLAYED).orEmpty()
+            }
+
+            LibrarySortType.PLAYTIME -> {
+                SongMetadataState
+                    .playbackValues(
+                        PlaylistSongSort.LISTENING_TIME.takeIf { selectedFilter == LibraryFilter.TRACKS },
+                    ).orEmpty()
+            }
+
+            LibrarySortType.LAST_USED -> {
+                SongMetadataState.playbackValues(PlaylistSongSort.LAST_USED).orEmpty()
+            }
+
+            else -> {
+                emptyMap()
+            }
+        }
+    val sortedDisplayedItems =
+        remember(displayedItems, effectiveSortType, sortDirection, artistAliases, playbackValues, manualOrder) {
+            sortLibraryItems(
+                items = displayedItems,
+                sort = effectiveSortType,
+                manualOrder = manualOrder,
+                direction = sortDirection,
+                artistAliases = artistAliases,
+                playbackValues = playbackValues,
+            )
         }
 
     LazyVerticalGrid(
@@ -230,24 +354,38 @@ internal fun MetrofyLibraryContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Surface(
-                    onClick = { openProfile?.invoke() },
-                    enabled = openProfile != null,
-                    shape = CircleShape,
-                    color = MetrofyColors.Elevated,
-                    contentColor = MetrofyColors.TextPrimary,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+                if (currentFolder != null) {
+                    IconButton(
+                        onClick = { currentFolderId = currentFolder.parentId },
+                        modifier = Modifier.size(36.dp),
+                    ) {
                         Icon(
-                            imageVector = MetrofyIcons.ProfilePerson,
-                            contentDescription = stringResource(Res.string.profile),
-                            modifier = Modifier.size(20.dp),
+                            imageVector = MetrofyIcons.BackArrow,
+                            contentDescription = stringResource(Res.string.back),
+                            tint = MetrofyColors.TextPrimary,
+                            modifier = Modifier.size(22.dp),
                         )
+                    }
+                } else {
+                    Surface(
+                        onClick = { openProfile?.invoke() },
+                        enabled = openProfile != null,
+                        shape = CircleShape,
+                        color = MetrofyColors.Elevated,
+                        contentColor = MetrofyColors.TextPrimary,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = MetrofyIcons.ProfilePerson,
+                                contentDescription = stringResource(Res.string.profile),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
                 Text(
-                    text = stringResource(Res.string.filter_library),
+                    text = currentFolder?.name ?: stringResource(Res.string.filter_library),
                     color = MetrofyColors.TextPrimary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
@@ -262,6 +400,20 @@ internal fun MetrofyLibraryContent(
                         contentDescription = stringResource(Res.string.search),
                         tint = MetrofyColors.TextPrimary,
                         modifier = Modifier.size(24.dp),
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        folderNameDialog = FolderNameDialogState(folderId = null, parentId = currentFolderId)
+                        folderNameInput = ""
+                    },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = MetrofyIcons.PlaylistNote,
+                        contentDescription = stringResource(Res.string.new_folder),
+                        tint = MetrofyColors.TextPrimary,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 if (onCreatePlaylist != null || onImportFromSpotify != null) {
@@ -402,7 +554,7 @@ internal fun MetrofyLibraryContent(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = text.sortLabels[sortType].orEmpty(),
+                        text = text.sortLabels[effectiveSortType].orEmpty(),
                         color = MetrofyColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -423,7 +575,7 @@ internal fun MetrofyLibraryContent(
 
         val likedAutoPlaylist = autoPlaylists.firstOrNull { it.type == "liked" }
         val showLikedSongsRow =
-            searchQuery.isBlank() &&
+            currentFolder == null && searchQuery.isBlank() &&
                 (
                     selectedFilter == null ||
                         selectedFilter == LibraryFilter.PLAYLISTS ||
@@ -476,6 +628,97 @@ internal fun MetrofyLibraryContent(
             }
         }
 
+        if (showFolders && childFolders.isNotEmpty()) {
+            items(
+                items = childFolders,
+                key = { folder -> "folder_${folder.id}" },
+                span = { GridItemSpan(maxLineSpan) },
+            ) { folder ->
+                val directPlaylistCount = folderCounts[folder.id] ?: 0
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .clickable(onClick = { currentFolderId = folder.id })
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(MetrofyColors.Elevated),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MetrofyIcons.PlaylistNote,
+                                contentDescription = stringResource(Res.string.open_folder),
+                                tint = MetrofyColors.TextPrimary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = folder.name,
+                                color = MetrofyColors.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text =
+                                    pluralStringResource(
+                                        Res.plurals.folder_playlist_count,
+                                        directPlaylistCount,
+                                        directPlaylistCount,
+                                    ),
+                                color = MetrofyColors.TextSecondary,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            folderNameDialog =
+                                FolderNameDialogState(folderId = folder.id, parentId = folder.parentId)
+                            folderNameInput = folder.name
+                        },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = MetrofyIcons.EditPencil,
+                            contentDescription = stringResource(Res.string.rename_folder),
+                            tint = MetrofyColors.TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { deleteFolderTarget = folder },
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            imageVector = MetrolistIcons.Outlined.Delete,
+                            contentDescription = stringResource(Res.string.delete_folder_question),
+                            tint = MetrofyColors.TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         if (isLoading && displayedItems.isEmpty()) {
             item(key = "spotify_library_loading", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -493,16 +736,23 @@ internal fun MetrofyLibraryContent(
                     }
                 }
             }
-        } else if (displayedItems.isEmpty() && !isLoading) {
+        } else if (displayedItems.isEmpty() && (!showFolders || childFolders.isEmpty()) && !isLoading) {
             item(key = "spotify_library_empty", span = { GridItemSpan(maxLineSpan) }) {
                 val spotifyImport = onImportFromSpotify
                 val showImportCard =
-                    items.isEmpty() &&
+                    currentFolder == null &&
+                        items.isEmpty() &&
                         selectedFilter == null &&
                         searchQuery.isBlank() &&
                         !importCardDismissed &&
                         spotifyImport != null
-                if (showImportCard && spotifyImport != null) {
+                if (currentFolder != null) {
+                    Text(
+                        text = stringResource(Res.string.folder_empty),
+                        color = MetrofyColors.TextSecondary,
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    )
+                } else if (showImportCard && spotifyImport != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         shape = RoundedCornerShape(12.dp),
@@ -597,12 +847,12 @@ internal fun MetrofyLibraryContent(
             }
         }
 
-        itemsIndexed(displayedItems) { _, item ->
+        itemsIndexed(sortedDisplayedItems) { index, item ->
             itemContainer(
                 HiddenLibraryItem.from(item),
                 item,
                 isGridView,
-                { onItemClick(item) },
+                { dispatchLibraryItemClick(sortedDisplayedItems, index, onPlaySongs, onItemClick) },
             ) {
                 if (isGridView) {
                     Column(
@@ -703,9 +953,19 @@ internal fun MetrofyLibraryContent(
                         .navigationBarsPadding()
                         .padding(bottom = 28.dp),
             ) {
+                MetrofyCreateSheetOption(
+                    icon = MetrofyIcons.PlaylistNote,
+                    title = stringResource(Res.string.new_folder),
+                    subtitle = null,
+                    onClick = {
+                        showCreateSheet = false
+                        folderNameDialog = FolderNameDialogState(folderId = null, parentId = currentFolderId)
+                        folderNameInput = ""
+                    },
+                )
                 if (onCreatePlaylist != null) {
                     MetrofyCreateSheetOption(
-                        icon = MetrofyIcons.PlaylistNote,
+                        icon = MetrofyIcons.CreatePlus,
                         title = stringResource(Res.string.create_playlist),
                         subtitle = null,
                         onClick = {
@@ -755,7 +1015,7 @@ internal fun MetrofyLibraryContent(
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
                 )
                 availableSortTypes.forEach { option ->
-                    val selected = option == sortType
+                    val selected = option == effectiveSortType
                     Row(
                         modifier =
                             Modifier
@@ -807,7 +1067,75 @@ internal fun MetrofyLibraryContent(
             }
         }
     }
+
+    folderNameDialog?.let { dialog ->
+        AlertDialog(
+            onDismissRequest = { folderNameDialog = null },
+            title = {
+                Text(stringResource(if (dialog.folderId == null) Res.string.new_folder else Res.string.rename_folder))
+            },
+            text = {
+                OutlinedTextField(
+                    value = folderNameInput,
+                    onValueChange = { folderNameInput = it },
+                    label = { Text(stringResource(Res.string.folder_name)) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = folderNameInput.isNotBlank(),
+                    onClick = {
+                        val name = folderNameInput.trim()
+                        val saved =
+                            if (dialog.folderId == null) {
+                                PlaylistFolderStore.createFolder(name, dialog.parentId) != null
+                            } else {
+                                PlaylistFolderStore.renameFolder(dialog.folderId, name)
+                            }
+                        if (saved) folderNameDialog = null
+                    },
+                ) {
+                    Text(stringResource(Res.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { folderNameDialog = null }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            },
+        )
+    }
+
+    deleteFolderTarget?.let { folder ->
+        AlertDialog(
+            onDismissRequest = { deleteFolderTarget = null },
+            title = { Text(stringResource(Res.string.delete_folder_question)) },
+            text = { Text(stringResource(Res.string.delete_folder_description)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        PlaylistFolderStore.deleteFolder(folder.id)
+                        if (currentFolderId == folder.id) currentFolderId = folder.parentId
+                        deleteFolderTarget = null
+                    },
+                ) {
+                    Text(stringResource(Res.string.delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteFolderTarget = null }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            },
+        )
+    }
 }
+
+private data class FolderNameDialogState(
+    val folderId: String?,
+    val parentId: String?,
+)
 
 @Composable
 private fun MetrofyLibraryFilterChip(
@@ -935,6 +1263,10 @@ private fun LibrarySortType.metrofySortAvailable(filter: LibraryFilter?): Boolea
 
         LibrarySortType.LAST_USED -> {
             filter == LibraryFilter.LIKED
+        }
+
+        LibrarySortType.RECENTLY_PLAYED -> {
+            filter == null || filter == LibraryFilter.PLAYLISTS || filter == LibraryFilter.ALBUMS
         }
 
         else -> {

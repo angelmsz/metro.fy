@@ -39,6 +39,8 @@ import com.metrolist.shared.playback.PlayerSession
 import com.metrolist.shared.playback.QUEUE_SOURCE_ADDED_MANUALLY
 import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.QueueUndo
+import com.metrolist.shared.playback.ShuffleMode
+import com.metrolist.shared.playback.ShuffleModeControls
 import com.metrolist.shared.playback.SleepTimerState
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.fromAlbum
@@ -172,7 +174,8 @@ internal fun queueEntryIndices(
 class PlayerConnection(
     private val context: Context,
     private val scope: CoroutineScope,
-) : PlayerSession {
+) : PlayerSession,
+    ShuffleModeControls {
     internal fun playFromSearch(request: VoiceSearchRequest) {
         Settings.shared.pendingContinuePlayback = false
         playWhenConnected(reserveExplicitPlaybackGeneration()) { musicService?.playFromSearch(request) }
@@ -273,6 +276,10 @@ class PlayerConnection(
     private val _queueSongs = MutableStateFlow<List<SongItem>>(emptyList())
     override val queueSongs: StateFlow<List<SongItem>> = _queueSongs.asStateFlow()
     private val _queueSnapshot = MutableStateFlow(MusicQueueSnapshot())
+    override val shuffleMode: StateFlow<ShuffleMode?> =
+        combine(_queueSnapshot, AndroidDeviceConnect.manager.remote.state) { queue, remote ->
+            queue.shuffleMode.takeIf { remote.sessionId == null }
+        }.stateIn(scope, SharingStarted.Eagerly, null)
     val queueSnapshot: StateFlow<MusicQueueSnapshot> = _queueSnapshot.asStateFlow()
     private val _queueState = MutableStateFlow(MusicQueueState())
     override val queueState: StateFlow<MusicQueueState> =
@@ -1474,24 +1481,25 @@ class PlayerConnection(
 
     override fun toggleShuffle() {
         if (deferUntilConnected { toggleShuffle() }) return
-        if (AndroidDeviceConnect.intercept(
-                DcPlaybackCommand(
-                    DcPlaybackAction.SHUFFLE,
-                    enabled = !_shuffleModeEnabled.value,
-                ),
-            )
-        ) {
+        setShuffleMode(if (_shuffleModeEnabled.value) ShuffleMode.OFF else ShuffleMode.STANDARD)
+    }
+
+    override fun setShuffleMode(mode: ShuffleMode) {
+        if (deferUntilConnected { setShuffleMode(mode) }) return
+        if (mode == ShuffleMode.OFF || mode == ShuffleMode.STANDARD) {
+            if (AndroidDeviceConnect.intercept(DcPlaybackCommand(DcPlaybackAction.SHUFFLE, enabled = mode != ShuffleMode.OFF))) return
+        } else if (AndroidDeviceConnect.manager.remote.hasActiveOrPendingSession) {
             return
         }
-        val service = musicService
-        _shuffleModeEnabled.value =
-            if (service != null) {
-                val enabled = !service.player.isShuffleEnabled
-                service.media3Player?.shuffleModeEnabled = enabled
-                enabled
-            } else {
-                !_shuffleModeEnabled.value
-            }
+        val service = musicService ?: return
+        service.setShuffleMode(mode)
+        _shuffleModeEnabled.value = service.player.isShuffleEnabled
+    }
+
+    override fun reshuffleQueue() {
+        if (deferUntilConnected { reshuffleQueue() }) return
+        if (AndroidDeviceConnect.manager.remote.hasActiveOrPendingSession) return
+        musicService?.reshuffleQueue()
     }
 
     override fun startSleepTimer(
@@ -1562,12 +1570,12 @@ class PlayerConnection(
                 if (state.currentIndex < 0) return
                 state.currentIndex + 1
             } else {
-                state.entries.indices.firstOrNull {
-                    it > state.currentIndex &&
-                        state.entries[it]
-                            .song.queueSourceTitle
-                            .isRecommendedQueueSource()
-                } ?: return
+                if (state.currentIndex < 0) return
+                val targetIndex =
+                    manualQueueInsertIndex(state.entries.map { it.song }, state.currentIndex)
+                        .coerceAtMost(state.entries.lastIndex)
+                if (targetIndex !in state.entries.indices) return
+                targetIndex
             }
         moveQueueEntry(
             entry.key,

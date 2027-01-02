@@ -28,6 +28,7 @@ object StoredQueueSnapshotSerializer : KSerializer<MusicQueueSnapshot> {
                 currentIndex = queue.currentIndex,
                 isShuffled = queue.isShuffled,
                 recommendationsSongsOnly = queue.recommendationsSongsOnly,
+                shuffleMode = queue.shuffleMode,
             ),
         )
     }
@@ -54,6 +55,7 @@ object StoredQueueSnapshotSerializer : KSerializer<MusicQueueSnapshot> {
             stored.isShuffled,
             stored.originalIndices,
             stored.recommendationsSongsOnly,
+            stored.shuffleMode ?: if (stored.isShuffled) ShuffleMode.STANDARD else ShuffleMode.OFF,
         )
     }
 }
@@ -68,12 +70,14 @@ private data class StoredQueueSnapshot(
     val currentIndex: Int = -1,
     val isShuffled: Boolean = false,
     val recommendationsSongsOnly: Boolean = false,
+    val shuffleMode: ShuffleMode? = null,
     val displayedItems: List<SongItem> = emptyList(),
     val originalItems: List<SongItem> = emptyList(),
 )
 
 fun MusicQueueSnapshot.hasSameStructure(other: MusicQueueSnapshot): Boolean =
     isShuffled == other.isShuffled && recommendationsSongsOnly == other.recommendationsSongsOnly &&
+        shuffleMode == other.shuffleMode &&
         (displayedItems === other.displayedItems || displayedItems == other.displayedItems) &&
         (originalItems === other.originalItems || originalItems == other.originalItems) &&
         (originalIndices === other.originalIndices || originalIndices == other.originalIndices)

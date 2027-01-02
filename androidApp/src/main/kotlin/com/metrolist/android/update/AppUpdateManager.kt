@@ -97,6 +97,17 @@ data class GitHubReleaseAsset(
     @SerialName("browser_download_url") val downloadUrl: String,
 )
 
+data class AppReleaseNotes(
+    val version: String,
+    val body: String,
+)
+
+fun GitHubRelease.toAppReleaseNotes(): AppReleaseNotes =
+    AppReleaseNotes(
+        version = version,
+        body = body.orEmpty(),
+    )
+
 sealed interface AppUpdateState {
     data object Idle : AppUpdateState
 
@@ -975,8 +986,33 @@ object AppUpdateManager {
         runCatching { json.decodeFromString<List<GitHubRelease>>(Settings.shared.cachedUpdateReleasesJson) }
             .getOrDefault(emptyList())
 
-    fun releaseForInstalledVersion(): GitHubRelease? =
-        mutableReleases.value.firstOrNull { it.version == BuildConfig.VERSION_NAME.removePrefix("v") }
+    fun isUpdatedFrom(previousVersion: String): Boolean {
+        if (previousVersion.isBlank() || previousVersion == currentVersion) return false
+        val previous = ReleaseVersion.parse(previousVersion) ?: return false
+        val current = ReleaseVersion.parse(currentVersion) ?: return false
+        return current >= previous
+    }
+
+    fun installedReleaseNotes(): AppReleaseNotes? =
+        BuildConfig.INSTALLED_RELEASE_NOTES
+            .takeIf(String::isNotBlank)
+            ?.let { body -> AppReleaseNotes(version = currentVersion.removePrefix("v"), body = body) }
+
+    fun releaseNotesForInstalledVersion(): AppReleaseNotes? =
+        installedReleaseNotes()
+            ?: pendingReleaseForInstalledVersion()
+                ?.toAppReleaseNotes()
+                ?.takeIf { it.body.isNotBlank() }
+            ?: releaseForInstalledVersion()
+                ?.toAppReleaseNotes()
+                ?.takeIf { it.body.isNotBlank() }
+
+    private fun releaseForInstalledVersion(): GitHubRelease? {
+        val installedVersion = BuildConfig.VERSION_NAME.removePrefix("v")
+        mutableReleases.value.firstOrNull { it.version == installedVersion }?.let { return it }
+        if (mutableReleases.value.isNotEmpty()) return null
+        return cachedReleases().firstOrNull { it.version == installedVersion }
+    }
 
     private suspend fun notifyAvailable(
         context: Context,

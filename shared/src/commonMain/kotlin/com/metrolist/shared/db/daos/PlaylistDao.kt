@@ -358,6 +358,9 @@ interface PlaylistDao {
         normalizedId: String = id.removePrefix("VL"),
     ): PlaylistEntity?
 
+    @Query("SELECT * FROM playlist WHERE id = :id LIMIT 1")
+    suspend fun playlistEntityById(id: String): PlaylistEntity?
+
     @Query(
         "SELECT * FROM playlist WHERE NOT isLocal AND (id = :id OR browseId = :id OR browseId = :normalizedId OR browseId = 'VL' || :normalizedId)",
     )
